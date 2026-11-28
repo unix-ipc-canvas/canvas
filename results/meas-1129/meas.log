@@ -1,0 +1,862 @@
+$ 한가해질 때까지 기다림 (1분 부하 < 1.5, CPU 30% 이상 프로세스 없음, 20초 간격 3번 연속)
+02:23:48 부하 1.06 무거운 프로세스 [] 연속 1
+02:24:08 부하 0.90 무거운 프로세스 [] 연속 2
+02:24:28 부하 0.64 무거운 프로세스 [] 연속 3
+$ git log --oneline -1; git status --short
+60efe4f Merge pull request #105 from unix-ipc-canvas/fix/104-forced-exit-abort
+시작 2026-11-29 02:24:28
+$ taskset -c 0-3 env REPS=30 scripts/app-bench.sh
+측정 시작: 커밋 60efe4f, 실행 3510 번, 결과는 results/
+반복 1/30 끝: 117/3510, 43초
+반복 2/30 끝: 234/3510, 86초
+반복 3/30 끝: 351/3510, 128초
+반복 4/30 끝: 468/3510, 171초
+반복 5/30 끝: 585/3510, 214초
+반복 6/30 끝: 702/3510, 257초
+반복 7/30 끝: 819/3510, 299초
+반복 8/30 끝: 936/3510, 342초
+반복 9/30 끝: 1053/3510, 385초
+반복 10/30 끝: 1170/3510, 428초
+반복 11/30 끝: 1287/3510, 470초
+반복 12/30 끝: 1404/3510, 513초
+반복 13/30 끝: 1521/3510, 557초
+반복 14/30 끝: 1638/3510, 600초
+반복 15/30 끝: 1755/3510, 644초
+반복 16/30 끝: 1872/3510, 688초
+반복 17/30 끝: 1989/3510, 732초
+반복 18/30 끝: 2106/3510, 776초
+반복 19/30 끝: 2223/3510, 820초
+반복 20/30 끝: 2340/3510, 864초
+반복 21/30 끝: 2457/3510, 908초
+반복 22/30 끝: 2574/3510, 951초
+반복 23/30 끝: 2691/3510, 995초
+반복 24/30 끝: 2808/3510, 1038초
+반복 25/30 끝: 2925/3510, 1083초
+반복 26/30 끝: 3042/3510, 1127초
+반복 27/30 끝: 3159/3510, 1171초
+반복 28/30 끝: 3276/3510, 1214초
+반복 29/30 끝: 3393/3510, 1258초
+반복 30/30 끝: 3510/3510, 1302초
+측정 끝: 1302초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+본 측정 종료 코드 0
+본 측정 끝 2026-11-29 02:46:16
+$ EXPS="pipesz30 shmring30 shmmem30" scripts/exp-stage2.sh
+== pipesz30
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-1/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-1/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 1/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-2/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-2/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 2/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-3/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-3/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 3/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-4/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-4/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 4/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-5/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-5/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 5/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-6/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-6/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 6/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-7/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-7/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 7/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-8/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-8/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 8/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-9/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-9/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 9/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-10/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-10/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 10/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-11/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-11/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 11/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-12/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-12/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 12/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-13/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-13/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 13/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-14/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-14/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 14/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-15/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-15/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 15/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-16/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-16/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 16/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-17/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-17/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 17/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-18/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-18/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 18/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-19/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-19/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 19/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-20/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-20/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 20/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-21/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-21/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 21/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-22/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-22/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 22/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-23/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-23/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 23/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-24/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-24/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 24/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-25/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-25/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 25/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-26/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-26/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 26/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-27/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-27/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 27/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-28/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-28/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 28/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-29/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-29/
+반복 1/1 끝: 12/12, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 29/30 끝
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/1m-pcore-30/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 12 번, 결과는 results/exp-app-pipesz30/64k-pcore-30/
+반복 1/1 끝: 12/12, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+pipesz30: 30/30 끝
+== shmring30
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-1/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-1/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 1/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-2/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-2/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 2/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-3/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-3/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 3/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-4/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-4/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 4/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-5/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-5/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 5/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-6/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-6/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 6/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-7/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-7/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 7/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-8/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-8/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 8/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-9/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-9/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 9/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-10/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-10/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 10/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-11/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-11/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 11/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-12/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-12/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 12/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-13/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-13/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 13/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-14/
+반복 1/1 끝: 6/6, 3초
+측정 끝: 3초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-14/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 14/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-15/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-15/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 15/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-16/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-16/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 16/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-17/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-17/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 17/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-18/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-18/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 18/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-19/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-19/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 19/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-20/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-20/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 20/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-21/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-21/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 21/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-22/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-22/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 22/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-23/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-23/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 23/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-24/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-24/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 24/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-25/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-25/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 25/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-26/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-26/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 26/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-27/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-27/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 27/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-28/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-28/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 28/30 끝
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-29/
+반복 1/1 끝: 18/18, 7초
+측정 끝: 7초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-29/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 29/30 끝
+측정 시작: 커밋 60efe4f, 실행 6 번, 결과는 results/exp-app-shmring30/per-pcore-30/
+반복 1/1 끝: 6/6, 2초
+측정 끝: 2초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 18 번, 결과는 results/exp-app-shmring30/shared-pcore-30/
+반복 1/1 끝: 18/18, 8초
+측정 끝: 8초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmring30: 30/30 끝
+== shmmem30
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-1/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-1/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 1/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-2/
+반복 1/1 끝: 14/14, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-2/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 2/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-3/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-3/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 3/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-4/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-4/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 4/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-5/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-5/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 5/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-6/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-6/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 6/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-7/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-7/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 7/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-8/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-8/
+반복 1/1 끝: 14/14, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 8/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-9/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-9/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 9/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-10/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-10/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 10/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-11/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-11/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 11/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-12/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-12/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 12/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-13/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-13/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 13/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-14/
+반복 1/1 끝: 14/14, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-14/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 14/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-15/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-15/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 15/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-16/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-16/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 16/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-17/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-17/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 17/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-18/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-18/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 18/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-19/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-19/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 19/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-20/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-20/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 20/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-21/
+반복 1/1 끝: 14/14, 5초
+측정 끝: 5초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-21/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 21/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-22/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-22/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 22/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-23/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-23/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 23/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-24/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-24/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 24/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-25/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-25/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 25/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-26/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-26/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 26/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-27/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-27/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 27/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-28/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-28/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 28/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-29/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-29/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 29/30 끝
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/req-pcore-30/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+측정 시작: 커밋 60efe4f, 실행 14 번, 결과는 results/exp-app-shmmem30/def-pcore-30/
+반복 1/1 끝: 14/14, 4초
+측정 끝: 4초, 실패 0 번
+남은 IPC 자원과 파일: 없음
+shmmem30: 30/30 끝
+개선 전후 종료 코드 0
+$ ipcs | grep -c 0x0000ea7; ls -d /tmp/osproject_2_*
+0
+ls: cannot access '/tmp/osproject_2_*': No such file or directory
+끝 2026-11-29 03:16:25

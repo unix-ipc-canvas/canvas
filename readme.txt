@@ -48,10 +48,16 @@ UNIX시스템프로그래밍 설계과제 - 공유 캔버스 서버
      mq 한도 상향 실험(관리자 권한): sudo sysctl -w kernel.msgmax=1048640 kernel.msgmnb=16777216
        뒤 IPCS=mq OUT=results/exp-msgmax-up scripts/bench.sh, 끝나면 sudo sysctl -w kernel.msgmax=8192 kernel.msgmnb=16384
      results/ 바로 아래의 bench_*.csv 는 처음 측정(반복 5번)으로, 성능 예측의 근거다.
-   2단계 (응용)
-     scripts/app-bench.sh                       실험 7가지 × IPC 3 × 반복 20번, 약 26분 -> results/app_*.csv, app_env.txt
+   2단계 (응용, 모든 프로세스를 P코어에 고정)
+     taskset -c 0-3 env REPS=30 scripts/app-bench.sh
+                                                실험 7가지 × 조건 39 × IPC 3 × 반복 30번(3,510번), 약 22분 -> results/app_*.csv, app_env.txt
      python3 scripts/plot-app.py                그래프와 요약표 -> docs/assets/app/
-     scripts/exp-stage2.sh                      원인 확인 실험(약 10분) -> results/exp-app-*/
+     EXPS="pipesz30 shmring30 shmmem30" scripts/exp-stage2.sh
+                                                설계 개선 전후를 30번 번갈아(2,280번, 약 30분) -> results/exp-app-pipesz30, exp-app-shmring30, exp-app-shmmem30
+     python3 scripts/compare-app.py results/exp-app-pipesz30 docs/assets/app/exp-app-pipesz30 64k
+                                                전후 비교표와 그래프 (shmring30 은 기준 shared, shmmem30 은 def)
+     scripts/exp-stage2.sh                      원인 확인 실험(11/20, 약 10분) -> results/exp-app-*/
+     results/app-1120/ 은 CPU 를 고정하지 않은 첫 본 측정(반복 20번)이고, results/meas-1129/ 는 11/29 측정 창의 출력이다.
 
 5. IPC 자원 확인
    실행 종료 후 ipcs 로 남은 자원이 없는지 확인한다.

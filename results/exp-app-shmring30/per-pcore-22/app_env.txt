@@ -1,0 +1,104 @@
+# scripts/app-bench.sh 가 측정을 시작할 때 기록한 환경
+date: 2026-11-29T03:03:43+09:00
+commit: 60efe4f
+reps: 1, ipcs: shm, experiments: base clients, workers: 1 2 4 8
+
+## lscpu
+CPU(s):                                  12
+Model name:                              Intel(R) Core(TM) 5 120U
+Thread(s) per core:                      2
+Core(s) per socket:                      10
+Socket(s):                               1
+CPU(s) scaling MHz:                      55%
+CPU max MHz:                             5000.0000
+CPU min MHz:                             400.0000
+
+## free -h
+               total        used        free      shared  buff/cache   available
+Mem:            15Gi       6.6Gi       2.6Gi       2.6Gi       9.0Gi       8.7Gi
+
+## os
+Ubuntu 26.04.1 LTS
+7.0.0-44-generic
+
+## gcc
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+
+## virtualization
+none
+
+## cpufreq governor
+     12 powersave
+
+## CPU 배치 (taskset 으로 묶었는지)
+pid 3821581's current affinity list: 0-3
+
+## IPC 한도
+msgmax: 8192
+msgmnb: 16384
+PIPE_BUF: 4096
+pipe-max-size: 1048576
+ulimit -n: 524288
+
+## 전송 계층 환경 변수 (OSP_*, 설계 개선 실험)
+OSP_SHM_REQ_RING=per
+
+## 측정 시작 때 전원과 주파수
+ADP1: 어댑터 online=1
+BAT1: 배터리 100% Not charging
+cpu0 현재 주파수: 576 MHz
+cpu1 현재 주파수: 866 MHz
+cpu2 현재 주파수: 3505 MHz
+cpu3 현재 주파수: 3700 MHz
+
+## 측정 시작 때 CPU 를 쓰는 프로세스
+ 03:03:43 up 1 day,  6:53,  1 user,  load average: 3.38, 3.08, 3.14
+top - 03:03:44 up 1 day,  6:53,  1 user,  load average: 3.19, 3.05, 3.13
+Tasks: 413 total,   1 running, 412 sleeping,   0 stopped,   0 zombie
+%Cpu(s):  4.2 us,  1.4 sy,  0.0 ni, 94.2 id,  0.2 wa,  0.0 hi,  0.0 si,  0.0 st 
+MiB Mem :  15668.7 total,   2636.0 free,   6804.8 used,   9193.2 buff/cache     
+MiB Swap:   4096.0 total,   2816.7 free,   1279.3 used.   8863.9 avail Mem 
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+   8132 movingg+  20   0   53.0g  75104  67152 S  30.4   0.5 178:24.96 claude-desktop
+   8454 movingg+  20   0 1454.1g   1.2g 156988 S  21.6   8.1 170:32.60 claude-desktop
+   4598 movingg+  20   0 9490420 221980 107012 S   9.8   1.4  91:54.61 gnome-shell
+  40067 movingg+  20   0 5819480   1.4g   1.4g S   9.8   9.3 145:54.32 qemu-system-x86
+   8070 movingg+  20   0 1448.7g 284432 120356 S   2.0   1.8  31:11.75 claude-desktop
+3821807 movingg+  20   0    7776   5760   3676 R   2.0   0.0   0:00.03 top
+     30 root      rt   0       0      0      0 S   1.0   0.0   1:31.30 migration/4
+   1660 root      20   0  321868  15644   8988 S   1.0   0.1   0:23.31 upowerd
+ 494611 movingg+  20   0  240088   7920   7120 S   1.0   0.0   0:33.77 ptyxis-agent
+3234848 root      20   0       0      0      0 I   1.0   0.0   0:01.54 kworker/4:0-mm_percpu_wq
+3598951 root       0 -20       0      0      0 I   1.0   0.0   0:03.78 kworker/u49:1-i915_flip
+      1 root      20   0   27192  14840   9340 S   0.0   0.1   0:14.43 systemd
+
+## 측정 끝: 2026-11-29T03:03:46+09:00, 2초, 실행 6 번, 실패 0 번
+
+## 측정 끝 때 전원과 주파수
+ADP1: 어댑터 online=1
+BAT1: 배터리 100% Not charging
+cpu0 현재 주파수: 1328 MHz
+cpu1 현재 주파수: 1839 MHz
+cpu2 현재 주파수: 1218 MHz
+cpu3 현재 주파수: 778 MHz
+
+## 측정 끝 때 CPU 를 쓰는 프로세스
+ 03:03:47 up 1 day,  6:53,  1 user,  load average: 3.19, 3.05, 3.13
+top - 03:03:48 up 1 day,  6:53,  1 user,  load average: 3.19, 3.05, 3.13
+Tasks: 413 total,   1 running, 412 sleeping,   0 stopped,   0 zombie
+%Cpu(s):  5.0 us,  1.7 sy,  0.0 ni, 93.4 id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st 
+MiB Mem :  15668.7 total,   2661.9 free,   6778.9 used,   9196.3 buff/cache     
+MiB Swap:   4096.0 total,   2816.7 free,   1279.3 used.   8889.9 avail Mem 
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+   8132 movingg+  20   0   53.0g  74116  67152 S  34.3   0.5 178:25.96 claude-desktop
+   8454 movingg+  20   0 1454.1g   1.2g 156988 S  18.6   8.1 170:33.10 claude-desktop
+   4598 movingg+  20   0 9489908 221980 107012 S  10.8   1.4  91:54.95 gnome-shell
+  40067 movingg+  20   0 5819480   1.4g   1.4g S   9.8   9.3 145:54.57 qemu-system-x86
+ 494601 movingg+  20   0 2490072 282464 154776 S   2.9   1.8   9:26.66 ptyxis
+   8070 movingg+  20   0 1448.7g 283780 120356 S   2.0   1.8  31:11.82 claude-desktop
+   9395 movingg+  20   0 5723764 169440  27876 S   2.0   1.1  10:23.00 claude
+     15 root      20   0       0      0      0 I   1.0   0.0   2:15.59 rcu_preempt
+     18 root      rt   0       0      0      0 S   1.0   0.0   2:03.09 migration/0
+3686157 root      20   0       0      0      0 I   1.0   0.0   0:04.11 kworker/u48:4-i915
+3822113 movingg+  20   0    7776   5760   3676 R   1.0   0.0   0:00.03 top
+      1 root      20   0   27192  14840   9340 S   0.0   0.1   0:14.43 systemd
