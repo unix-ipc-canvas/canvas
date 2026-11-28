@@ -172,12 +172,14 @@ make test
 | --- | --- |
 | [과제 핵심 정리](docs/assignment/README.md) | 과제 조건, 제출물, 배점 (원문 3개 포함) |
 | [요구사항](docs/requirements/README.md) | 문제 정의, 범위, 기능·비기능 요구사항, 제약, 완료 기준 (보고서 1장) |
-| [워크로드 명세와 성능 예측](docs/records/prediction.md) | 구현 전에 커밋한 워크로드와 예측 (보고서 3장) |
+| [워크로드 명세와 성능 예측](docs/records/prediction.md) | 2차 구현 전에 커밋한 워크로드와 예측 (보고서 3장) |
+| [1차 워크로드 명세와 성능 예측](docs/records/prediction-round1.md) | 1차 구현 전에 커밋한 예측의 원문 (보고서 3장, 부록) |
 | [설계 명세](docs/design/README.md) | 구조, 채널, 스레드, 공유 자원과 동기화, 실행 옵션, 메모리 (보고서 4장) |
 | [구현 계획](docs/design/plan.md) | 파일 책임, 역할, 일정, 리스크와 미결정 |
 | [측정 방법](docs/measurement/README.md) | 타임스탬프 위치, 통계, 1·2단계 실험, 원자료 형식 |
 | [1단계 측정 결과](docs/measurement/stage1.md) | 1단계 측정 기록, 결과, 해석 (보고서 2장) |
-| [2단계 측정 결과](docs/measurement/stage2.md) | 2단계 측정 기록, 예측 대비 실측, 원인 확인, 설계 개선 전후, IPC 선택 가이드라인 (보고서 6장) |
+| [2단계 측정 결과](docs/measurement/stage2.md) | 2단계(2차) 측정 기록, 예측 대비 실측, 원인 확인, 설계 개선 전후, IPC 선택 가이드라인 (보고서 6장) |
+| [1차 측정 결과](docs/measurement/stage2-round1.md) | 2단계 1차 측정, 1차 예측 대비 실측, 원인 확인·설계 개선 실험의 원문 (보고서 3.3절) |
 | [테스트 명세](docs/verification/README.md) | 검증 항목과 판정 기준 |
 | [제출 준비](docs/submission/README.md) | 제출물, 보고서 절별 출처, 캡처 목록 |
 | [AI 활용 기록](docs/records/ai-log.md) | AI 사용 내용, AI가 틀린 사례, AI 코드의 결함 (보고서 8.2절) |

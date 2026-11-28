@@ -7,7 +7,7 @@ System V shared memory + semaphore 세 버전으로 구현했다. 전송 계층�
 System V key 는 60020 ~ 60029(60xxy, 팀 번호 02), FIFO 는 /tmp/osproject_2_* 이다.
 
 1. 실행 환경
-   - Linux (측정: Ubuntu 26.04.1 LTS, 커널 7.0.0-43(1단계)·7.0.0-44(2단계, 1단계 보강), Intel Core 5 120U,
+   - Linux (측정: Ubuntu 26.04.1 LTS, 커널 7.0.0-43(1단계, 2단계 1차)·7.0.0-44(2단계 2차, 1단계 벤치의 1~1024 측정), Intel Core 5 120U,
      논리 CPU 12개, 메모리 약 15GiB, 가상화 없음)
    - gcc 15.2, GNU make. 외부 라이브러리 없음. 그래프만 Python 3 + matplotlib.
 
@@ -32,7 +32,7 @@ System V key 는 60020 ~ 60029(60xxy, 팀 번호 02), FIFO 는 /tmp/osproject_2_
                                              클라이언트 1024개를 함께 시작시키고 결과를 합친다
        ./bin/verify -K 8 -M /tmp/man.txt     실행기의 목록으로 정답 체크섬 (서버 출력과 같아야 한다)
    (4) 데모 순서: 서버 -> draw 2개 이상 -> loadgen 으로 부하 -> ipcs -> 서버 Ctrl+C -> ipcs (남은 자원 없음)
-   (5) 설계 개선 모드 (서버에만 환경 변수, 기본값은 처음 설계)
+   (5) 설계 개선 모드 (서버에만 환경 변수, 기본값은 개선 전 설계)
        OSP_MQ_RESP_Q=8 OSP_MQ_ADMIT=1 ./bin/server_mq     mq 응답 큐 8개 + 요청 큐 입장 제한
        OSP_SHM_REQ=per ./bin/server_shm                   shm 클라이언트별 요청 링
        OSP_PIPE_GROW=1 OSP_PIPE_ASYNC=1 ./bin/server_pipe pipe 응답 FIFO 키우기 + 송신 스레드
@@ -40,8 +40,8 @@ System V key 는 60020 ~ 60029(60xxy, 팀 번호 02), FIFO 는 /tmp/osproject_2_
 4. 측정 재현 (측정용 컴퓨터 한 대에서, 다른 무거운 작업을 멈추고)
    scripts/bench.sh                          1단계 측정 -> results/bench_*.csv
    python3 scripts/plot-bench.py results/stage1-r20 docs/assets/bench/stage1-r20
-   EXPS="clients" scripts/exp-stage1.sh      1단계 보강: 클라이언트 1~1024, 반복 30 (약 40분) -> results/exp-clients/
-   python3 scripts/plot-clients.py           1단계 보강 그래프와 요약표 -> docs/assets/bench/exp-clients/
+   EXPS="clients" scripts/exp-stage1.sh      1단계 벤치로 클라이언트 1~1024, 반복 30 (2차 원인 확인용, 약 40분) -> results/exp-clients/
+   python3 scripts/plot-clients.py           위 측정의 그래프와 요약표 -> docs/assets/bench/exp-clients/
    scripts/app-bench.sh                      2단계 측정(실험 11개, 조건마다 30번, 약 3시간) -> results/app/<실험>.csv
    REPS=2 EXPS="scale" OUT=/tmp/x scripts/app-bench.sh     일부만 짧게
    python3 scripts/plot-app.py               2단계 요약표와 그래프 -> docs/assets/app/
@@ -54,4 +54,7 @@ System V key 는 60020 ~ 60029(60xxy, 팀 번호 02), FIFO 는 /tmp/osproject_2_
    scripts/syscall-count.sh 20000 -m 90 -f 16   요청 하나당 시스템 콜 수 (strace -c)
    scripts/demo-check.sh 1024 3 [그림판 수]   세 버전 x 클라이언트 1024개: 체크섬과 남은 자원 확인
    측정은 전원 어댑터를 연결하고 배터리가 완충일 때만 시작한다(bench.sh, app-bench.sh 가 확인).
-   측정 원자료는 results/ 에 있다 (1단계: bench_*.csv, stage1-r20/, exp-*/ / 2단계: app/, 측정 화면 기록 run-*.log, 감시 기록 monitor-*.log).
+   측정 원자료는 results/ 에 있다 (1단계: bench_*.csv(반복 5번), stage1-r20/(반복 20번), exp-*/ / 2단계 2차: app/, 측정 화면 기록
+   run-*.log, 감시 기록 monitor-*.log / 2단계 1차: round1/).
+   2단계는 두 번 했다. 1차(그림판 1개, 클라이언트 1~8개)를 검증한 뒤 목표를 사람 1024명으로 키워 예측부터 다시 했고(2차),
+   이 코드는 2차다. round1/ 은 1차 코드로 잰 원자료라 이 코드로는 같은 실험을 다시 할 수 없다(round1/README.txt).
