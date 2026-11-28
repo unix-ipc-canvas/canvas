@@ -12,7 +12,7 @@
 | 소스 | `osproject_2.tar` | `make dist` (`tar cvf osproject_2.tar ...`). 보고서 9장 부록의 소스·스크립트 전체는 이 tar로 본다(본문 5.1절은 핵심 코드만) |
 | 발표자료 | `docs/submission/발표자료.pptx` | 서식의 [별첨] 구성 그대로 |
 | 발표 대본 | `docs/submission/발표대본.md` | 슬라이드마다 |
-| 데모·발표 동영상 | 저장소 밖(용량) | 측정용 컴퓨터의 실제 화면을 녹화 |
+| 데모·발표 동영상 | 저장소 밖(용량) | 측정용 컴퓨터의 실제 화면을 녹화. 데모는 pipe·mq·shm 세 버전을 차례로 보인다 |
 
 ## 보고서 절별 출처
 
@@ -39,8 +39,9 @@
 | `stage1-ipcs-running.png`, `stage1-ipcs-after.png` | 측정 중·후 `ipcs` | 2.2절 |
 | `stage1-make.png`, `stage1-make-test.png` | 1단계 때의 `make`, `make test` | 부록 |
 | `stage2-meas-run.png` | 2단계 본 측정 창(마지막 실험과 남은 자원 검사) | 6.3절 |
-| `stage2-make.png`, `stage2-make-test.png` | 2단계 `make`, `make test`(PASS 75 / FAIL 0 / SKIP 0) | 5.3절 |
-| `stage2-demo-draw.png` | 그리기 클라이언트 2개가 같은 그림을 보는 화면 | 5.3절, 발표자료 |
-| `stage2-demo-bots.png`, `stage2-ipcs-running.png` | 자동 그리기 클라이언트 1022개 + 그리기 클라이언트 2개(접속 1024)와 실행 중 `ipcs` | 5.3절, 발표자료 |
-| `stage2-ipcs-after.png` | 서버 종료(체크섬)와 종료 뒤 `ipcs`(남은 자원 0개) | 5.3절, 발표자료 |
-| `stage2-demo-check.png` | `scripts/demo-check.sh`: 세 버전 × 클라이언트 1024개 | 5.3절 |
+| `stage2-make-test.png` | 데모 녹화의 `make test` 결과(PASS 78 / FAIL 0 / SKIP 0) | 데모 영상 |
+| `stage2-demo-draw.png` | pipe·mq·shm 세 버전에서 그리기 클라이언트 2개가 같은 그림을 보는 화면 | 5.3절 |
+| `stage2-demo-canvases.png` | 세 버전의 그림판(PIPE, MQ, SHM과 도형) | 발표자료 |
+| `stage2-demo-auto.png` | shm: 자동 그리기 클라이언트 1022개 + 그리기 클라이언트 2개(접속 1024)와 실행 중 `ipcs` | 5.3절, 발표자료 |
+| `stage2-ipcs-after.png` | shm 서버 종료(체크섬)와 종료 뒤 `ipcs`(남은 자원 0개) | 5.3절 |
+| `stage2-demo-check.png` | `scripts/demo-check.sh`: 세 버전 × 클라이언트 1024개 | 5.3절, 발표자료 |
