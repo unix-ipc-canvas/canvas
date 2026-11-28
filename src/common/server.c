@@ -40,6 +40,10 @@
  *   bytes_sent 는 보내기에 성공한 응답 payload(서버 시각 포함)의 합이라 보낸 뒤에 더한다.
  * DECISION: STATS 의 n_clients 는 지금 접속해 있는 클라이언트 수다(HELLO 를 받고 BYE 를 받지 않은 번호의 수).
  *   BYE 없이 죽은 클라이언트는 같은 번호로 다시 HELLO 할 때까지 접속한 것으로 센다.
+ * DECISION: 접속하지 않은 번호(HELLO 를 보내지 않았거나 BYE 를 보낸 번호)의 DRAW, SNAPSHOT, STATS 는 처리하지 않고
+ *   RESP_ERROR 로 응답한다(F-5). 등록하지 않은 클라이언트가 캔버스를 바꾸거나 읽으면 안 된다(transport.h 의 "첫 요청은
+ *   HELLO" 약속을 서버가 지키게 한다). payload 가 붙은 HELLO, STATS 도 RESP_ERROR 다. 클라이언트는 HELLO 의 응답을 받은 뒤에
+ *   다른 요청을 보내므로, 그 요청을 처리할 때는 HELLO 의 표시가 이미 서 있다.
  * DECISION: BYE 에는 응답하지 않는다. 클라이언트가 BYE 의 응답을 기다리지 않고 곧 응답 채널을 닫는다(client.c).
  * DECISION: 요청 payload 는 가장 큰 응용 요청(draw_req_t, 16B)까지만 받는다. 더 큰 요청은 전송 계층이 버리고
  *   EMSGSIZE 를 돌려주며, 어느 요청인지 알 수 없어 응답하지 않고 버린 수만 센다. 응용 클라이언트는 만들지 않는 요청이다.
@@ -197,15 +201,22 @@ static void handle(const job_t *j, uint64_t t_deq, uint8_t *buf)
     h.reserved = 0;
     bool ok = true;
 
+    /* HELLO 를 받고 BYE 를 받지 않은 번호인가 (맨 위의 DECISION: 접속하지 않은 번호의 요청) */
+    bool joined = atomic_load(&S.connected[id]);
+
     switch (j->hdr.type) {
     case REQ_HELLO:
+        if (j->len != 0) {                  /* HELLO 에는 payload 가 없다 */
+            ok = false;
+            break;
+        }
         if (!atomic_exchange(&S.connected[id], true)) atomic_fetch_add(&S.n_clients, 1);
         atomic_fetch_or(&S.seen, 1u << id);
         ts.t_lock = now_ns();
         break;
 
     case REQ_DRAW:
-        if (j->len != sizeof(draw_req_t) || canvas_draw(S.cv, &j->p.draw, &ts.t_lock) < 0) {
+        if (!joined || j->len != sizeof(draw_req_t) || canvas_draw(S.cv, &j->p.draw, &ts.t_lock) < 0) {
             ok = false;
             break;
         }
@@ -214,7 +225,7 @@ static void handle(const job_t *j, uint64_t t_deq, uint8_t *buf)
 
     case REQ_SNAPSHOT: {
         const snap_req_t *q = &j->p.snap;
-        if (j->len != sizeof(snap_req_t) || !canvas_rect_ok(q->x, q->y, q->w, q->h) ||
+        if (!joined || j->len != sizeof(snap_req_t) || !canvas_rect_ok(q->x, q->y, q->w, q->h) ||
             canvas_snapshot(S.cv, q, buf + sizeof ts, &ts.t_lock) < 0) {
             ok = false;
             break;
@@ -225,6 +236,10 @@ static void handle(const job_t *j, uint64_t t_deq, uint8_t *buf)
     }
 
     case REQ_STATS: {
+        if (!joined || j->len != 0) {
+            ok = false;
+            break;
+        }
         ts.t_lock = now_ns();
         stats_resp_t st = {
             .n_draw = atomic_load(&S.n_draw),
@@ -238,7 +253,7 @@ static void handle(const job_t *j, uint64_t t_deq, uint8_t *buf)
         break;
     }
 
-    case REQ_BYE:                   /* 응답하지 않는다 (맨 위의 DECISION) */
+    case REQ_BYE:                   /* 응답하지 않는다 (맨 위의 DECISION). 접속하지 않은 번호의 BYE 는 아무것도 바꾸지 않는다 */
         if (atomic_exchange(&S.connected[id], false)) atomic_fetch_sub(&S.n_clients, 1);
         return;
 
