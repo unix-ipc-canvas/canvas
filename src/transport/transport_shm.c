@@ -316,6 +316,16 @@ static int geom_from_env(geom_t *g)
         errno = EINVAL;
         return -1;
     }
+    /*
+     * 클라이언트별 요청 링의 TOTAL 은 모든 링에 쌓인 메시지 수다. 메시지 하나가 칸을 하나 이상 차지하므로 링마다
+     * req_chunks 개, 모두 MAX_CLIENTS × req_chunks 개까지 쌓인다. 이것이 SEMVMX 를 넘으면 보내는 쪽 semop 이 ERANGE 로
+     * 실패하고 메시지가 TOTAL 없이 링에 남아 서버가 그 메시지를 꺼내지 못한다. 그런 크기는 서버를 띄울 때 거절한다.
+     * tp_server_wake 가 올리는 1 도 센다. (기본 칸 수 257 이면 16 × 257 + 1 = 4113 이라 넘지 않는다.)
+     */
+    if (g->req_mode == REQ_PER_CLIENT && (uint64_t)g->req_chunks * MAX_CLIENTS + 1 > SEM_MAX_VALUE) {
+        errno = EINVAL;
+        return -1;
+    }
     return 0;
 }
 
