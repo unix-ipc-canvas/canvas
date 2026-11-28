@@ -185,7 +185,21 @@ run_clients() {
 
 srv_sum() { grep '^checksum' "$W/srv.out"; }
 
-RUN_T="T-10 T-11 T-12 T-13 T-14 T-15 T-16 T-17 T-18 T-19 T-21 T-22 T-23 T-25 T-26 T-30 T-31"
+# 프로세스 $1 이 $2 × 0.1초 안에 끝나면 WRC = 종료 코드, 아니면 kill -9 하고 WRC = T
+wait_rc() {
+    local p=$1 n=$2 k
+    for ((k = 0; k < n; k++)); do
+        kill -0 "$p" 2>/dev/null || break
+        sleep 0.1
+    done
+    if kill -0 "$p" 2>/dev/null; then
+        kill -9 "$p" 2>/dev/null; wait "$p" 2>/dev/null; WRC=T
+    else
+        wait "$p"; WRC=$?
+    fi
+}
+
+RUN_T="T-10 T-11 T-12 T-13 T-14 T-15 T-16 T-17 T-18 T-19 T-21 T-22 T-23 T-25 T-26 T-27 T-30 T-31"
 app_have=""
 for i in pipe mq shm; do
     [ -x "bin/server_$i" ] && [ -x "bin/client_$i" ] && [ -x "bin/apptest_$i" ] && app_have="$app_have $i"
@@ -415,6 +429,38 @@ else
             ok T-21 "$i: 처리 도중 SIGINT, 서버 종료 코드 0, 클라이언트 모두 끝남, 남은 자원 없음"
         else
             ng T-21 "$i: 서버 $rc, 끝나지 않은 클라이언트 $cto, 남은 자원 [$lo]"
+            make -s ipcclean >/dev/null 2>&1
+        fi
+
+        # T-27 두 번째 신호로 바로 끝내기. 멈춘 서버의 응답을 기다리던 클라이언트와, 멈춘 클라이언트에게 응답을 보내던
+        # 서버가 둘 다 첫 신호로는 끝나지 않고 두 번째 SIGINT 에 3초 안에 종료 코드 1로 끝난다. 멈췄던 클라이언트를
+        # 다시 움직이면 서버가 사라진 것을 알고 끝나며, 자원이 남지 않는다
+        srv_start "$i"
+        "bin/client_$i" -i 0 -n 10000000 -f 64 -w 0 >"$W/c0.out" 2>&1 &
+        cp=$!
+        sleep 0.5
+        kill -STOP "$SP" 2>/dev/null
+        kill -INT "$cp" 2>/dev/null; sleep 0.5
+        kill -0 "$cp" 2>/dev/null && ca=1 || ca=0
+        kill -INT "$cp" 2>/dev/null
+        wait_rc "$cp" 30; crc=$WRC
+        kill -CONT "$SP" 2>/dev/null
+        "bin/client_$i" -i 1 -n 10000000 -f 1024 -m 0 -S 64 -w 0 >"$W/c1.out" 2>&1 &
+        cb=$!
+        sleep 1
+        kill -STOP "$cb" 2>/dev/null; sleep 0.5
+        kill -INT "$SP" 2>/dev/null; sleep 0.5
+        kill -0 "$SP" 2>/dev/null && sa=1 || sa=0
+        kill -INT "$SP" 2>/dev/null
+        wait_rc "$SP" 30; src=$WRC; SP=""
+        kill -CONT "$cb" 2>/dev/null
+        wait_rc "$cb" 100; brc=$WRC
+        sleep 0.3
+        lo=$(leftover)
+        if [ "$ca$crc$sa$src" = 1111 ] && [ "$brc" != T ] && [ -z "$lo" ]; then
+            ok T-27 "$i: 멈춘 서버를 기다리던 클라이언트, 멈춘 클라이언트에게 보내던 서버 모두 두 번째 SIGINT 에 3초 안에 종료 코드 1, 다시 움직인 클라이언트도 끝남, 남은 자원 없음"
+        else
+            ng T-27 "$i: 첫 신호 뒤 살아 있음 클라이언트 $ca·서버 $sa, 종료 코드 클라이언트 $crc·서버 $src·멈췄던 클라이언트 $brc (T = 끝나지 않음), 남은 자원 [$lo]"
             make -s ipcclean >/dev/null 2>&1
         fi
 
