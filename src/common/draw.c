@@ -26,9 +26,22 @@
  *   수신   응답을 받는다. SNAPSHOT 응답은 보기 버퍼에 넣고 다시 그리라고 알린다
  *   갱신   주기마다 보이는 영역의 SNAPSHOT 과 1초마다 STATS 를 보낸다 (SNAPSHOT 은 한 번에 하나만 띄운다)
  *   화면   다시 그리라는 알림을 받으면 화면 전체를 한 번의 write 로 그린다
- *   신호   SIGINT·SIGTERM(끝내기), SIGWINCH(터미널 크기 바뀜)을 sigwait 로 받는다
+ *   신호   SIGINT·SIGTERM(끝내기. 끝내는 중에 또 받으면 바로 끝내기), SIGWINCH(터미널 크기 바뀜)을 sigwait 로 받는다
  *   main   접속, 스레드 시작과 정리
  * 공유 상태(보기 버퍼, 화면 상태, 통계)는 mutex 하나로 보호하고, 다시 그리기와 응답 대기는 조건변수로 알린다.
+ *
+ * 응답 맞추기: 띄운 요청은 req_id % SLOTS 칸에 req_id 와 함께 적는다. 응답의 req_id 가 그 칸의 req_id 와 같을 때만 받는다
+ *   (예전 세션의 응답, 이미 받은 번호, 같은 칸을 쓰는 다른 요청의 응답은 버린다).
+ * 끝내기: 갱신 스레드(-I 주기 + QUIT_WAIT_SEC), 띄운 요청의 응답, 마지막 STATS 의 응답을 차례로 QUIT_WAIT_SEC 까지만
+ *   기다린다. 서버가 멈춰 있으면(kill -STOP, 서버 터미널의 Ctrl+Z) 응답이 오지 않기 때문이다.
+ * DECISION: 그 안에 끝나지 않거나 끝내는 중에 SIGINT·SIGTERM 을 또 받으면, 남은 스레드를 거두지 않은 채 tp_client_close 를
+ *   부르고 _exit(1) 한다(quit_now). 막힌 tp_recv_resp 를 깨우는 함수가 transport.h 에 없어서다. "송수신 스레드가 빠져나온
+ *   뒤에 닫는다"는 약속을 어기지만 프로세스가 곧바로 끝나므로 닫은 자원을 다시 쓰지 않는다(client.c 의 두 번째 신호와 같은 판단).
+ * DECISION: 명령 줄 모드에서 입력을 기다리는 중에 신호로 끝낼 때는 입력 스레드를 거두지 않는다(fgets 를 깨울 수 없다).
+ *   그 스레드는 fgets 안에서 stdin 잠금을 쥐고 있고, glibc 의 exit 는 stdio 스트림 잠금을 모두 잡은 뒤 비우므로
+ *   main 에서 돌아가면 멈춘다. 그때는 stdout 을 비우고 _exit 한다.
+ * DECISION: 명령 줄 모드의 draw 는 띄운 요청이 SLOTS 의 절반이면 응답을 다 받을 때까지 기다린 뒤 보낸다(입력을 빠뜨리지 않는다).
+ *   화면 모드는 입력 스레드가 기다리면 q 도 읽지 못하므로 기다리지 않고, 칸이 모자라 못 보낸 그리기의 수를 상태 줄에 적는다.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -55,13 +68,14 @@
 static const char *IPC_NAME = "?";       /* 실행 파일 이름(draw_shm)에서 정한다 */
 
 #define SLOTS 4096u                     /* 띄워 둔 요청 기록 (req_id % SLOTS) */
+#define QUIT_WAIT_SEC 3                 /* 끝낼 때 단계마다 기다리는 시간 (맨 위의 끝내기) */
 #define TOP 1                           /* 화면 위 상태 줄 수 */
 #define BOTTOM 1                        /* 화면 아래 도움말 줄 수 */
 
 /* 더할 값 9가지. 서로 더해도 0(바탕)이 잘 나오지 않게 고른 값 */
 static const uint8_t PALETTE[9] = { 40, 72, 104, 136, 168, 200, 232, 24, 56 };
 
-typedef struct { uint8_t type; uint64_t t_send; uint16_t x, y, w, h; bool used; } slot_t;
+typedef struct { uint64_t req_id; uint8_t type; uint64_t t_send; uint16_t x, y, w, h; bool used; } slot_t;
 
 static struct {
     /* 설정 */
@@ -77,10 +91,12 @@ static struct {
     /* 아래는 mtx 로 보호한다 */
     pthread_mutex_t mtx;
     pthread_cond_t redraw;              /* 화면 스레드를 깨운다 */
-    pthread_cond_t idle;                /* 띄운 요청이 0 이 되었다 */
+    pthread_cond_t idle;                /* 띄운 요청이 0 이 되었다, 스레드가 끝났다, 끝내는 중에 신호를 또 받았다 */
     slot_t slot[SLOTS];
     uint64_t outstanding;
     bool quit, dirty, server_gone;
+    bool abort;                         /* 끝내는 중에 신호를 또 받았다. 기다리지 않고 끝낸다 */
+    bool recv_done, ref_done, in_done;  /* 수신·갱신·입력 스레드가 끝났다 */
     uint64_t last_id;                   /* 마지막 STATS 의 req_id. 이 응답을 받으면 수신 스레드가 끝난다 */
     bool last_sent;
 
@@ -99,13 +115,13 @@ static struct {
     int lx, ly;                         /* 붓이 마지막으로 칠한 점 (화면 점) */
 
     uint32_t n_clients;
-    uint64_t srv_draw, my_draw, my_err;
+    uint64_t srv_draw, my_draw, my_err, my_drop;   /* my_drop: 띄운 요청이 너무 많아 보내지 못한 그리기 */
     double rtt_us;
     char note[96];
 
     /* 명령 줄 모드 */
     pthread_cond_t got;                 /* snap·stats 결과가 왔다 */
-    bool want_snap, snap_done, want_stats, stats_done;
+    bool want_snap, snap_done, snap_ok, want_stats, stats_done, stats_ok;
     uint64_t snap_sum;
     size_t snap_len;
 } D = { .mtx = PTHREAD_MUTEX_INITIALIZER, .redraw = PTHREAD_COND_INITIALIZER,
@@ -219,7 +235,7 @@ static int send_req(uint32_t type, const void *payload, uint32_t len, const snap
         errno = EAGAIN;
         return -1;
     }
-    *s = (slot_t){ .type = (uint8_t)type, .t_send = now_ns(), .used = true };
+    *s = (slot_t){ .req_id = h.req_id, .type = (uint8_t)type, .t_send = now_ns(), .used = true };
     if (area) { s->x = area->x; s->y = area->y; s->w = area->w; s->h = area->h; }
     if (last) { D.last_id = h.req_id; D.last_sent = true; }     /* 응답보다 먼저 세운다 */
     D.outstanding++;
@@ -246,7 +262,14 @@ static void send_draw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t v)
     if (x + w > CANVAS_W) w = CANVAS_W - x;
     if (y + h > CANVAS_H) h = CANVAS_H - y;
     draw_req_t d = { .x = (uint16_t)x, .y = (uint16_t)y, .w = (uint16_t)w, .h = (uint16_t)h, .v = v };
-    send_req(REQ_DRAW, &d, sizeof d, NULL, false);
+    if (send_req(REQ_DRAW, &d, sizeof d, NULL, false) < 0 && errno == EAGAIN) {
+        pthread_mutex_lock(&D.mtx);
+        D.my_drop++;
+        snprintf(D.note, sizeof D.note, "응답이 밀려 그리기 %llu개를 보내지 못했다", (unsigned long long)D.my_drop);
+        D.dirty = true;
+        pthread_cond_signal(&D.redraw);
+        pthread_mutex_unlock(&D.mtx);
+    }
 }
 
 static int send_snapshot(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
@@ -275,6 +298,7 @@ static void *recv_main(void *arg)
             pthread_mutex_lock(&D.mtx);
             D.server_gone = true;
             D.quit = true;
+            D.recv_done = true;
             D.outstanding = 0;
             snprintf(D.note, sizeof D.note, "서버가 끝났다");
             pthread_cond_broadcast(&D.redraw);
@@ -286,7 +310,7 @@ static void *recv_main(void *arg)
         uint64_t t = now_ns();
         pthread_mutex_lock(&D.mtx);
         slot_t *s = &D.slot[h.req_id % SLOTS];
-        if (h.req_id < D.base_id || !s->used) {     /* 예전 세션의 응답이거나 이미 받은 번호: 버린다 */
+        if (h.req_id < D.base_id || !s->used || s->req_id != h.req_id) {   /* 예전 세션의 응답, 이미 받은 번호, 같은 칸의 다른 요청: 버린다 */
             pthread_mutex_unlock(&D.mtx);
             continue;
         }
@@ -300,20 +324,21 @@ static void *recv_main(void *arg)
             break;
         case REQ_SNAPSHOT:
             D.snap_busy = false;
-            if (ok && blen == (size_t)s->w * s->h) {
-                if (D.want_snap) {
+            if (D.want_snap) {                  /* 명령 줄의 snap: 오류 응답이어도 기다리는 쪽을 깨운다 */
+                D.snap_ok = ok && blen == (size_t)s->w * s->h;
+                if (D.snap_ok) {
                     D.snap_sum = fnv1a(body, blen);
                     D.snap_len = blen;
-                    D.want_snap = false;
-                    D.snap_done = true;
-                    pthread_cond_broadcast(&D.got);
-                } else {
-                    memcpy(D.view, body, blen);
-                    D.sx = s->x; D.sy = s->y; D.sw = s->w; D.sh = s->h;
-                    D.have_view = true;
-                    D.dirty = true;
-                    pthread_cond_signal(&D.redraw);
                 }
+                D.want_snap = false;
+                D.snap_done = true;
+                pthread_cond_broadcast(&D.got);
+            } else if (ok && blen == (size_t)s->w * s->h) {
+                memcpy(D.view, body, blen);
+                D.sx = s->x; D.sy = s->y; D.sw = s->w; D.sh = s->h;
+                D.have_view = true;
+                D.dirty = true;
+                pthread_cond_signal(&D.redraw);
             }
             break;
         case REQ_STATS:
@@ -322,9 +347,14 @@ static void *recv_main(void *arg)
                 memcpy(&st, body, sizeof st);
                 D.n_clients = st.n_clients;
                 D.srv_draw = st.n_draw;
-                if (D.want_stats) { D.want_stats = false; D.stats_done = true; pthread_cond_broadcast(&D.got); }
                 D.dirty = true;
                 pthread_cond_signal(&D.redraw);
+            }
+            if (D.want_stats) {                 /* 명령 줄의 stats: 오류 응답이어도 기다리는 쪽을 깨운다 */
+                D.stats_ok = ok && blen >= sizeof(stats_resp_t);
+                D.want_stats = false;
+                D.stats_done = true;
+                pthread_cond_broadcast(&D.got);
             }
             break;
         }
@@ -332,6 +362,7 @@ static void *recv_main(void *arg)
         D.outstanding--;
         if (D.outstanding == 0) pthread_cond_broadcast(&D.idle);
         bool last = D.last_sent && h.req_id == D.last_id;
+        if (last) { D.recv_done = true; pthread_cond_broadcast(&D.idle); }
         pthread_mutex_unlock(&D.mtx);
         if (last) return NULL;
     }
@@ -351,7 +382,12 @@ static void *refresh_main(void *arg)
     uint64_t last_stats = 0;
     for (;;) {
         pthread_mutex_lock(&D.mtx);
-        if (D.quit) { pthread_mutex_unlock(&D.mtx); return NULL; }
+        if (D.quit) {
+            D.ref_done = true;
+            pthread_cond_broadcast(&D.idle);
+            pthread_mutex_unlock(&D.mtx);
+            return NULL;
+        }
         uint32_t x, y, w, h;
         view_rect(&x, &y, &w, &h);
         bool snap = !D.snap_busy;
@@ -529,9 +565,11 @@ static void *signal_main(void *arg)
             continue;
         }
         if (sig == SIGUSR1) { pthread_mutex_unlock(&D.mtx); return NULL; }   /* main 이 끝내라고 보냄 */
+        if (D.quit) D.abort = true;     /* 끝내는 중에 또 받았다: 남은 응답을 기다리지 않고 끝낸다 (맨 위의 DECISION) */
         D.quit = true;
         pthread_cond_broadcast(&D.redraw);
         pthread_cond_broadcast(&D.got);
+        pthread_cond_broadcast(&D.idle);
         pthread_mutex_unlock(&D.mtx);
     }
 }
@@ -751,8 +789,14 @@ static void *input_cmd_main(void *arg)
         pthread_mutex_unlock(&D.mtx);
         if (gone) break;
         if (sscanf(line, "draw %u %u %u %u %u", &x, &y, &w, &h, &v) == 5) {
-            if (canvas_rect_ok(x, y, w, h) && v < 256) send_draw(x, y, w, h, (uint8_t)v);
-            else printf("error draw %u %u %u %u\n", x, y, w, h);
+            if (canvas_rect_ok(x, y, w, h) && v < 256) {
+                pthread_mutex_lock(&D.mtx);
+                if (D.outstanding >= SLOTS / 2) wait_idle_locked();     /* 입력을 빠뜨리지 않는다 (맨 위의 DECISION) */
+                pthread_mutex_unlock(&D.mtx);
+                send_draw(x, y, w, h, (uint8_t)v);
+            } else {
+                printf("error draw %u %u %u %u\n", x, y, w, h);
+            }
         } else if (strncmp(line, "sync", 4) == 0) {
             pthread_mutex_lock(&D.mtx);
             bool ok = wait_idle_locked();
@@ -763,24 +807,30 @@ static void *input_cmd_main(void *arg)
             if (!canvas_rect_ok(x, y, w, h)) { printf("error snap\n"); fflush(stdout); continue; }
             pthread_mutex_lock(&D.mtx);
             wait_idle_locked();                 /* 앞서 보낸 DRAW 가 반영된 뒤에 받는다 */
-            D.want_snap = true; D.snap_done = false;
+            D.want_snap = true; D.snap_done = false; D.snap_ok = false;
             pthread_mutex_unlock(&D.mtx);
             int sr = send_snapshot(x, y, w, h);
             pthread_mutex_lock(&D.mtx);
             if (sr < 0) { D.want_snap = false; printf("error snap send\n"); }
-            while (sr == 0 && !D.snap_done && !D.server_gone) pthread_cond_wait(&D.got, &D.mtx);
-            if (D.snap_done) printf("snap %zu %016llx\n", D.snap_len, (unsigned long long)D.snap_sum);
+            while (sr == 0 && !D.snap_done && !D.server_gone && !D.quit) pthread_cond_wait(&D.got, &D.mtx);
+            if (D.snap_done) {
+                if (D.snap_ok) printf("snap %zu %016llx\n", D.snap_len, (unsigned long long)D.snap_sum);
+                else printf("error snap resp\n");
+            }
             pthread_mutex_unlock(&D.mtx);
         } else if (strncmp(line, "stats", 5) == 0) {
             pthread_mutex_lock(&D.mtx);
             wait_idle_locked();
-            D.want_stats = true; D.stats_done = false;
+            D.want_stats = true; D.stats_done = false; D.stats_ok = false;
             pthread_mutex_unlock(&D.mtx);
             int sr = send_req(REQ_STATS, NULL, 0, NULL, false);
             pthread_mutex_lock(&D.mtx);
             if (sr < 0) { D.want_stats = false; printf("error stats send\n"); }
-            while (sr == 0 && !D.stats_done && !D.server_gone) pthread_cond_wait(&D.got, &D.mtx);
-            if (D.stats_done) printf("stats clients=%u draw=%llu\n", D.n_clients, (unsigned long long)D.srv_draw);
+            while (sr == 0 && !D.stats_done && !D.server_gone && !D.quit) pthread_cond_wait(&D.got, &D.mtx);
+            if (D.stats_done) {
+                if (D.stats_ok) printf("stats clients=%u draw=%llu\n", D.n_clients, (unsigned long long)D.srv_draw);
+                else printf("error stats resp\n");
+            }
             pthread_mutex_unlock(&D.mtx);
         } else if (sscanf(line, "sleep %d", &ms) == 1) {
             if (ms > 0) sleep_ms(ms);
@@ -793,9 +843,39 @@ static void *input_cmd_main(void *arg)
     }
     pthread_mutex_lock(&D.mtx);
     D.quit = true;
+    D.in_done = true;
     pthread_cond_broadcast(&D.redraw);
+    pthread_cond_broadcast(&D.idle);
     pthread_mutex_unlock(&D.mtx);
     return NULL;
+}
+
+/* ---- 끝내기 (맨 위의 끝내기와 DECISION) ---- */
+
+/* 서버가 응답하지 않거나 끝내는 중에 신호를 또 받았다: 남은 스레드를 거두지 않고 닫은 뒤 바로 끝낸다 */
+static void quit_now(void)
+{
+    term_restore();
+    pthread_mutex_lock(&D.mtx);
+    bool aborted = D.abort;
+    unsigned long long mine = D.my_draw, err = D.my_err;
+    pthread_mutex_unlock(&D.mtx);
+    fprintf(stderr, "draw_%s: #%u %s 기다리지 않고 끝낸다 (내가 그린 DRAW %llu개, 오류 %llu개)\n", IPC_NAME, D.id,
+            aborted ? "끝내는 중에 신호를 또 받아" : "서버가 응답하지 않아", mine, err);
+    fflush(stdout);
+    tp_client_close();
+    _exit(1);
+}
+
+/* *flag 가 참이 되기를 sec 초까지 기다린다. mtx 를 쥐고 부르고 쥔 채 돌아온다. 끝내는 중에 신호를 또 받으면 바로 돌아온다 */
+static bool wait_flag_locked(const bool *flag, int sec)
+{
+    struct timespec dl;
+    clock_gettime(CLOCK_REALTIME, &dl);
+    dl.tv_sec += sec;
+    while (!*flag && !D.abort)
+        if (pthread_cond_timedwait(&D.idle, &D.mtx, &dl) == ETIMEDOUT) break;
+    return *flag && !D.abort;
 }
 
 /* ---- main ---- */
@@ -848,8 +928,8 @@ int main(int argc, char **argv)
     while ((opt = getopt(argc, argv, "i:I:h")) != -1) {
         char *end;
         switch (opt) {
-        case 'i': id = strtol(optarg, &end, 10); if (*end || id < 0 || id >= (long)MAX_CLIENTS) { usage(argv[0]); return 2; } break;
-        case 'I': D.interval_ms = (int)strtol(optarg, &end, 10); if (*end || D.interval_ms < 20 || D.interval_ms > 5000) { usage(argv[0]); return 2; } break;
+        case 'i': errno = 0; id = strtol(optarg, &end, 10); if (errno || end == optarg || *end || id < 0 || id >= (long)MAX_CLIENTS) { usage(argv[0]); return 2; } break;
+        case 'I': { errno = 0; long ms = strtol(optarg, &end, 10); if (errno || end == optarg || *end || ms < 20 || ms > 5000) { usage(argv[0]); return 2; } D.interval_ms = (int)ms; break; }
         default: usage(argv[0]); return opt == 'h' ? 0 : 2;
         }
     }
@@ -904,35 +984,52 @@ int main(int argc, char **argv)
         pthread_create(&t_in, NULL, input_cmd_main, NULL);
     }
 
-    /* 끝내기: 입력 스레드가 끝나거나(q, 입력 끝) 신호 스레드가 quit 을 세운다 */
+    /* 끝내기: 입력 스레드가 끝나거나(q, 입력 끝) 신호 스레드가 quit 을 세운다. 단계마다 기다리는 시간은 맨 위의 끝내기 */
     pthread_mutex_lock(&D.mtx);
     while (!D.quit) pthread_cond_wait(&D.redraw, &D.mtx);
     pthread_mutex_unlock(&D.mtx);
+    bool in_detached = false;                   /* 명령 줄 입력 스레드를 거두지 않았다 (맨 위의 DECISION) */
     if (D.tty) {
-        pthread_join(t_ref, NULL);
-        pthread_join(t_scr, NULL);
+        pthread_join(t_scr, NULL);              /* quit 을 보면 곧 끝난다 */
         term_restore();
         /* 입력 스레드는 키 하나를 더 기다리며 read 에 막혀 있을 수 있다. 분리해 두고 프로세스 종료로 정리한다 */
         pthread_detach(t_in);
+        /* 갱신 스레드는 주기만큼 자는 중이거나, 서버가 멈춰 가득 찬 요청 채널에서 송신이 막혀 있을 수 있다 */
+        pthread_mutex_lock(&D.mtx);
+        bool ref_ok = wait_flag_locked(&D.ref_done, D.interval_ms / 1000 + 1 + QUIT_WAIT_SEC);
+        pthread_mutex_unlock(&D.mtx);
+        if (!ref_ok) quit_now();
+        pthread_join(t_ref, NULL);
     } else {
-        pthread_join(t_in, NULL);
+        pthread_mutex_lock(&D.mtx);
+        bool in_done = D.in_done;
+        pthread_mutex_unlock(&D.mtx);
+        if (in_done) pthread_join(t_in, NULL);
+        else { pthread_detach(t_in); in_detached = true; }     /* 신호로 끝낸다. fgets 에 막혀 있다 */
     }
 
     /* 띄운 요청의 응답을 기다린 뒤 마지막 STATS 를 보내고, 그 응답을 받으면 수신 스레드가 끝난다 */
     pthread_mutex_lock(&D.mtx);
     struct timespec dl;
     clock_gettime(CLOCK_REALTIME, &dl);
-    dl.tv_sec += 3;
-    while (D.outstanding > 0 && !D.server_gone)
+    dl.tv_sec += QUIT_WAIT_SEC;
+    while (D.outstanding > 0 && !D.server_gone && !D.abort)
         if (pthread_cond_timedwait(&D.idle, &D.mtx, &dl) == ETIMEDOUT) break;
     bool gone = D.server_gone;
+    bool stuck = D.abort || (D.outstanding > 0 && !gone);  /* 서버가 멈춰 응답하지 않는다 */
     pthread_mutex_unlock(&D.mtx);
+    if (stuck) quit_now();
     /* 마지막 STATS 를 보내지 못하면(서버가 끝남) 수신 스레드는 ECONNRESET 으로 끝난다 */
     if (gone || send_req(REQ_STATS, NULL, 0, NULL, true) < 0) {
         pthread_mutex_lock(&D.mtx);
         gone = D.server_gone;
         pthread_mutex_unlock(&D.mtx);
     }
+    pthread_mutex_lock(&D.mtx);
+    bool recv_ok = wait_flag_locked(&D.recv_done, QUIT_WAIT_SEC);
+    gone = D.server_gone;
+    pthread_mutex_unlock(&D.mtx);
+    if (!recv_ok) quit_now();                   /* 마지막 STATS 의 응답이 오지 않는다 */
     pthread_join(t_recv, NULL);
     if (!gone) {
         msg_hdr_t h;
@@ -947,10 +1044,16 @@ int main(int argc, char **argv)
     pthread_join(t_sig, NULL);
 
     if (D.tty)
-        printf("draw_%s: #%u 끝. 내가 그린 DRAW %llu개, 오류 %llu개%s\n", IPC_NAME, D.id,
-               (unsigned long long)D.my_draw, (unsigned long long)D.my_err, gone ? " (서버가 먼저 끝났다)" : "");
+        printf("draw_%s: #%u 끝. 내가 그린 DRAW %llu개, 오류 %llu개%s%s\n", IPC_NAME, D.id,
+               (unsigned long long)D.my_draw, (unsigned long long)D.my_err,
+               D.my_drop ? ", 응답이 밀려 보내지 못한 그리기 있음" : "", gone ? " (서버가 먼저 끝났다)" : "");
     free(D.rbuf);
     free(D.view);
     free(M.bits);
-    return gone && D.tty ? 1 : 0;
+    int code = gone && D.tty ? 1 : 0;
+    if (in_detached) {                          /* exit 가 입력 스레드의 stdin 잠금에서 멈춘다 (맨 위의 DECISION) */
+        fflush(stdout);
+        _exit(code);
+    }
+    return code;
 }
