@@ -5,8 +5,11 @@
  * 응용 클라이언트(client.c)가 만들지 않는 요청을 보내 서버를 확인한다.
  *
  *   apptest bad ID
- *       잘못된 요청(영역 밖, 크기 0, payload 길이 틀림, 모르는 종류)마다 RESP_ERROR 와 서버 시각만 든 응답이 오는지,
- *       그 뒤에도 정상 SNAPSHOT 에 RESP_OK 가 오는지 본다. 캔버스는 바꾸지 않는다(체크섬은 verify.sh 가 본다).
+ *       HELLO 뒤에 잘못된 요청(영역 밖, 크기 0, payload 길이 틀림, 모르는 종류)마다 RESP_ERROR 와 서버 시각만 든 응답이
+ *       오는지, 그 뒤에도 정상 SNAPSHOT 에 RESP_OK 가 오는지 본다. 캔버스는 바꾸지 않는다(체크섬은 verify.sh 가 본다).
+ *   apptest state ID
+ *       접속 상태를 지키는지 본다: HELLO 전의 DRAW·SNAPSHOT·STATS, payload 가 붙은 HELLO·STATS, BYE 뒤의 DRAW 는
+ *       RESP_ERROR 이고, HELLO 뒤와 다시 HELLO 한 뒤에는 RESP_OK 다. DRAW 는 v = 0 이라 캔버스를 바꾸지 않는다.
  *   apptest snap ID COUNT F K N
  *       시드 1..K 의 클라이언트가 요청 N 개씩 그린 캔버스(client.c 기본 옵션, verify 와 같은 재생)를 정답으로 만들고,
  *       SNAPSHOT COUNT 개를 동시에 F 개씩 띄워 보내 응답 내용을 정답의 같은 영역과 바이트 단위로 비교한다.
@@ -105,6 +108,8 @@ static int run_bad(void)
         { "모르는 종류 77",        77,           { 0 }, 0 },
     };
     unsigned n = sizeof bad / sizeof bad[0];
+    int rc = hello();                   /* 접속한 클라이언트의 잘못된 요청을 본다 (접속 전은 run_state) */
+    if (rc) return rc;
     for (unsigned i = 0; i < n; i++) {
         /* snap_req_t 는 draw_req_t 의 앞 8B 와 같은 배치다(x, y, w, h) */
         if (send_req(bad[i].type, base + 1 + i, &bad[i].d, bad[i].len) < 0) return 3;
@@ -127,6 +132,61 @@ static int run_bad(void)
         return 5;
     }
     printf("ok   잘못된 요청 %u종 모두 RESP_ERROR, 그 뒤 정상 요청 RESP_OK\n", n);
+    return 0;
+}
+
+/* ---- state ---- */
+
+/* 요청 하나를 보내고 응답의 종류가 want 인지 본다. 성공 0 */
+static int expect(const char *what, uint32_t type, uint64_t rid, const void *p, uint32_t len, uint32_t want)
+{
+    if (send_req(type, rid, p, len) < 0) return 3;
+    msg_hdr_t h;
+    ssize_t r = recv_resp(&h);
+    if (r < 0) return 4;
+    if (h.req_id != rid || h.type != want) {
+        printf("FAIL %s: type %u req_id %llu (%s 이어야 함)\n", what, h.type, (unsigned long long)(h.req_id - base),
+               want == RESP_OK ? "RESP_OK" : "RESP_ERROR");
+        return 5;
+    }
+    return 0;
+}
+
+static int run_state(void)
+{
+    draw_req_t d = { .x = 10, .y = 10, .w = 4, .h = 4, .v = 0 };     /* v = 0: 캔버스를 바꾸지 않는다 */
+    snap_req_t s = { 10, 10, 4, 4 };
+    uint64_t extra = 0;
+    int rc;
+    if ((rc = expect("HELLO 전 DRAW", REQ_DRAW, base + 1, &d, sizeof d, RESP_ERROR)) ||
+        (rc = expect("HELLO 전 SNAPSHOT", REQ_SNAPSHOT, base + 2, &s, sizeof s, RESP_ERROR)) ||
+        (rc = expect("HELLO 전 STATS", REQ_STATS, base + 3, NULL, 0, RESP_ERROR)) ||
+        (rc = expect("payload 가 붙은 HELLO", REQ_HELLO, base + 4, &extra, sizeof extra, RESP_ERROR)) ||
+        (rc = expect("HELLO", REQ_HELLO, base + 5, NULL, 0, RESP_OK)) ||
+        (rc = expect("HELLO 뒤 DRAW", REQ_DRAW, base + 6, &d, sizeof d, RESP_OK)) ||
+        (rc = expect("HELLO 뒤 SNAPSHOT", REQ_SNAPSHOT, base + 7, &s, sizeof s, RESP_OK)) ||
+        (rc = expect("HELLO 뒤 STATS", REQ_STATS, base + 8, NULL, 0, RESP_OK)) ||
+        (rc = expect("payload 가 붙은 STATS", REQ_STATS, base + 9, &extra, sizeof extra, RESP_ERROR)))
+        return rc;
+
+    /* BYE 에는 응답이 없다. 같은 요청 채널이라 서버는 BYE 를 다음 DRAW 보다 먼저 받는다. 처리 순서는 워커에 따라
+       바뀔 수 있으므로 BYE 뒤 DRAW 가 RESP_OK 이면 조금 기다렸다가 한 번 더 본다 */
+    msg_hdr_t b = { .type = REQ_BYE, .client_id = id, .req_id = base + 10 };
+    if (tp_send_req(&b, NULL) < 0) { printf("FAIL BYE 보내기: %s\n", err_str(errno, eb, sizeof eb)); return 3; }
+    bool rejected = false;
+    for (int k = 0; k < 50 && !rejected; k++) {
+        if (send_req(REQ_DRAW, base + 11 + (uint64_t)k, &d, sizeof d) < 0) return 3;
+        msg_hdr_t h;
+        if (recv_resp(&h) < 0) return 4;
+        if (h.type == RESP_ERROR) rejected = true;
+        else usleep(20000);
+    }
+    if (!rejected) { printf("FAIL BYE 뒤 DRAW 가 1초 동안 계속 RESP_OK\n"); return 5; }
+
+    if ((rc = expect("다시 HELLO", REQ_HELLO, base + 100, NULL, 0, RESP_OK)) ||
+        (rc = expect("다시 HELLO 뒤 DRAW", REQ_DRAW, base + 101, &d, sizeof d, RESP_OK)))
+        return rc;
+    printf("ok   HELLO 전·BYE 뒤 요청과 payload 가 붙은 HELLO·STATS 는 RESP_ERROR, 접속 뒤에는 RESP_OK\n");
     return 0;
 }
 
@@ -235,13 +295,14 @@ int main(int argc, char **argv)
 {
     unsigned long v[5];
     bool is_bad = argc == 3 && strcmp(argv[1], "bad") == 0;
+    bool is_state = argc == 3 && strcmp(argv[1], "state") == 0;
     bool is_snap = argc == 7 && strcmp(argv[1], "snap") == 0;
-    bool ok = (is_bad || is_snap) && parse_u(argv[2], 0, MAX_CLIENTS - 1, &v[0]);
+    bool ok = (is_bad || is_state || is_snap) && parse_u(argv[2], 0, MAX_CLIENTS - 1, &v[0]);
     if (ok && is_snap)
         ok = parse_u(argv[3], 1, MAX_COUNT, &v[1]) && parse_u(argv[4], 1, MAX_F, &v[2]) &&
              parse_u(argv[5], 0, MAX_CLIENTS, &v[3]) && parse_u(argv[6], 1, 10000000, &v[4]);
     if (!ok) {
-        fprintf(stderr, "usage: %s bad ID | %s snap ID COUNT F K N\n", argv[0], argv[0]);
+        fprintf(stderr, "usage: %s bad ID | %s state ID | %s snap ID COUNT F K N\n", argv[0], argv[0], argv[0]);
         return 1;
     }
     id = (uint32_t)v[0];
@@ -253,7 +314,7 @@ int main(int argc, char **argv)
         free(rbuf);
         return 2;
     }
-    int rc = is_bad ? run_bad() : run_snap((uint32_t)v[1], (uint32_t)v[2], (uint32_t)v[3], v[4]);
+    int rc = is_bad ? run_bad() : is_state ? run_state() : run_snap((uint32_t)v[1], (uint32_t)v[2], (uint32_t)v[3], v[4]);
     if (rc == 0) bye();
     tp_client_close();
     free(rbuf);

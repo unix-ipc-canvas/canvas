@@ -4,7 +4,14 @@
  * 채널 (docs/design/README.md#채널)
  *   요청 채널  /tmp/osproject_<팀>_req          모든 클라이언트 → 서버 (N:1)
  *   응답 채널  /tmp/osproject_<팀>_resp_<id>    서버 → 클라이언트 id (클라이언트마다 1개)
- *   잠금 파일  /tmp/osproject_<팀>_req.lock     PIPE_BUF 를 넘는 요청을 보낼 때만 쓰는 송신 잠금
+ *   잠금 파일  /tmp/osproject_<팀>_req.lock     PIPE_BUF 를 넘는 요청을 보낼 때만 쓰는 송신 잠금(fcntl),
+ *                                                서버·클라이언트가 FIFO 를 만들고 여는 시작 구간을 묶는 시작 잠금(flock)
+ *
+ * 시작 구간 (경쟁 상태 방지)
+ *   서버는 잠금 파일 → 요청 FIFO, 클라이언트는 잠금 파일 → 내 응답 FIFO 순서로 만든다. "남은 FIFO 인지 판정 → 지우고
+ *   다시 만들기 → 읽기 끝 열기" 를 잠금 파일의 flock 으로 묶어 한 번에 한 프로세스만 한다(start_lock).
+ *   묶지 않으면 같은 이름을 쓰는 두 프로세스(서버 둘, 같은 번호의 클라이언트 둘)가 같은 순간에 뜰 때 한쪽이 다른 쪽이
+ *   막 만든 FIFO 를 "읽는 쪽이 없는 남은 파일" 로 보고 지워, 둘 다 뜨거나 둘 다 실패한다(TOCTOU).
  *
  * 메시지 하나 = msg_hdr_t + payload_len 바이트. 받는 쪽은 머리를 먼저 읽고 payload 를 끝까지 읽는다.
  *
@@ -36,6 +43,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/uio.h>
@@ -134,18 +142,65 @@ static int fifo_in_use(const char *path)
  */
 static int make_fifo(const char *path)
 {
-    if (mkfifo(path, 0600) == 0) return 0;
-    if (errno != EEXIST) return -1;
+    /* 같은 이름을 만드는 쪽끼리는 시작 잠금으로 한 번에 하나다. 끝나는 쪽이 이름을 지우는 순간과 겹치면 다시 한다 */
+    for (int attempt = 0; attempt < 4; attempt++) {
+        if (mkfifo(path, 0600) == 0) return 0;
+        if (errno != EEXIST) return -1;
 
-    struct stat st;
-    if (stat(path, &st) < 0) return -1;
-    if (!S_ISFIFO(st.st_mode)) { errno = EEXIST; return -1; }
+        struct stat st;
+        if (stat(path, &st) < 0) {
+            if (errno == ENOENT) continue;
+            return -1;
+        }
+        if (!S_ISFIFO(st.st_mode)) { errno = EEXIST; return -1; }
 
-    int used = fifo_in_use(path);
-    if (used < 0) return -1;
-    if (used == 1) { errno = EADDRINUSE; return -1; }
-    if (unlink(path) < 0 && errno != ENOENT) return -1;
-    return mkfifo(path, 0600);
+        int used = fifo_in_use(path);
+        if (used < 0) {
+            if (errno == ENOENT) continue;
+            return -1;
+        }
+        if (used == 1) { errno = EADDRINUSE; return -1; }
+        if (unlink(path) < 0 && errno != ENOENT) return -1;
+    }
+    errno = EAGAIN;
+    return -1;
+}
+
+/*
+ * 시작 잠금 (맨 위의 시작 구간). 잠금 파일을 열고 flock 으로 배타 잠금을 건다. 성공하면 fd.
+ * create 이면 없을 때 만든다(서버). 아니면 없을 때 -1, errno = ECONNREFUSED(클라이언트: 서버가 없다).
+ * 끝나 가는 서버가 잠금 파일을 지우는 순간과 겹치면 지워진 파일을 잠글 수 있다. 이름이 같은 파일인지 확인하고 다시 한다
+ * (mq·shm 버전의 server_lock 과 같은 확인).
+ * DECISION: 송신 잠금(fcntl 레코드 잠금)과 같은 파일이지만 Linux 의 flock 과 fcntl 잠금은 서로 독립이라(로컬 파일시스템)
+ *   시작 잠금이 큰 요청의 송신을 막지 않는다. 프로세스가 죽으면 커널이 flock 을 풀어 준다.
+ */
+static int start_lock(const char *lp, bool create)
+{
+    for (int attempt = 0; attempt < 8; attempt++) {
+        int fd = open(lp, create ? O_RDWR | O_CREAT : O_RDWR, 0600);
+        if (fd < 0) {
+            if (!create && errno == ENOENT) errno = ECONNREFUSED;
+            return -1;
+        }
+        int rc;
+        while ((rc = flock(fd, LOCK_EX)) < 0 && errno == EINTR)
+            ;
+        struct stat a, b;
+        if (rc == 0 && fstat(fd, &a) == 0 && stat(lp, &b) == 0 && a.st_ino == b.st_ino && a.st_dev == b.st_dev)
+            return fd;
+        int e = errno;
+        close(fd);                          /* 닫으면 flock 도 풀린다 */
+        if (rc < 0) { errno = e; return -1; }
+    }
+    errno = create ? EAGAIN : ECONNREFUSED;
+    return -1;
+}
+
+static void start_unlock(int fd)
+{
+    int e = errno;
+    flock(fd, LOCK_UN);
+    errno = e;
 }
 
 /*
@@ -328,7 +383,18 @@ int tp_server_open(void)
     ignore_sigpipe();
     srv_pipe_sz = pipe_sz_from_env();
     if (srv_pipe_sz < 0) { srv_pipe_sz = 0; return -1; }
-    if (make_fifo(rp) < 0) return -1;           /* 서버가 이미 떠 있으면 EADDRINUSE */
+
+    /* 시작 잠금을 쥐고 요청 FIFO 를 만들어 읽기 끝까지 연다 (맨 위의 시작 구간). 클라이언트는 잠금 파일이 있어야 붙는다 */
+    srv_lock_fd = start_lock(lp, true);
+    if (srv_lock_fd < 0) return -1;
+    if (make_fifo(rp) < 0) {
+        /* 서버가 이미 떠 있으면 EADDRINUSE. 그 서버의 FIFO·잠금 파일이므로 지우지 않는다. 닫으면 flock 도 풀린다 */
+        int e = errno;
+        close(srv_lock_fd);
+        srv_lock_fd = -1;
+        errno = e;
+        return -1;
+    }
 
     /*
      * O_RDWR 로 연다. 서버 자신이 쓰는 쪽도 되므로
@@ -344,9 +410,7 @@ int tp_server_open(void)
     /* 깨우기 전용 쓰기 끝. 막히지 않게 따로 연다 (O_NONBLOCK 은 열린 파일마다라 srv_req_fd 의 읽기에는 영향이 없다) */
     srv_wake_fd = open(rp, O_WRONLY | O_NONBLOCK);
     if (srv_wake_fd < 0) goto fail;
-
-    srv_lock_fd = open(lp, O_RDWR | O_CREAT, 0600);
-    if (srv_lock_fd < 0) goto fail;
+    start_unlock(srv_lock_fd);                  /* 읽는 쪽이 생겼다. 뒤에 뜨는 서버는 EADDRINUSE 로 판정한다 */
 
     for (uint32_t i = 0; i < MAX_CLIENTS; i++) {
         srv_resp_fd[i] = -1;
@@ -360,8 +424,11 @@ fail:;
     int e = errno;
     if (srv_req_fd >= 0) { close(srv_req_fd); srv_req_fd = -1; }
     if (srv_wake_fd >= 0) { close(srv_wake_fd); srv_wake_fd = -1; }
+    /* 시작 잠금을 쥔 채로 내가 만든 FIFO 와 잠금 파일을 지운 뒤 닫는다(flock 이 풀린다) */
     unlink(rp);
     unlink(lp);
+    close(srv_lock_fd);
+    srv_lock_fd = -1;
     errno = e;
     return -1;
 }
@@ -494,9 +561,19 @@ void tp_server_close(void)
     req_path(rp);
     lock_path(lp);
 
-    /* 먼저 이름을 지워 새 클라이언트가 붙지 못하게 한다 */
+    /*
+     * 먼저 이름을 지워 새 클라이언트가 붙지 못하게 한다. 시작 잠금을 쥐고 지운다: 새 서버가 지울 잠금 파일을 열어 시작
+     * 구간에 들어와 있으면 그 서버가 끝날 때까지 기다리고, 뒤에 들어오는 서버는 지워진 것을 보고 새 잠금 파일을 만든다.
+     * 두 번째 신호로 끝날 때도 멈추지 않게 1초까지만 기다린다(시작 구간은 FIFO 몇 개를 만드는 짧은 구간이다).
+     */
+    bool held = false;
+    for (int k = 0; k < 100 && !held; k++) {
+        if (flock(srv_lock_fd, LOCK_EX | LOCK_NB) == 0) held = true;
+        else { struct timespec ts = { 0, 10000000L }; nanosleep(&ts, NULL); }
+    }
     unlink(rp);
     unlink(lp);
+    if (held) flock(srv_lock_fd, LOCK_UN);
 
     /*
      * 정상 종료에서는 송신하던 워커가 모두 빠져나온 뒤라 락이 늘 비어 있다(transport.h 의 약속).
@@ -557,11 +634,22 @@ int tp_client_open(uint32_t client_id)
         return -1;
     }
 
-    if (make_fifo(mp) < 0) return -1;            /* 같은 번호가 실행 중이면 EADDRINUSE */
+    /* 시작 잠금을 쥐고 내 응답 FIFO 를 만들어 읽기 끝까지 연다 (맨 위의 시작 구간). 잠금 파일은 서버가 요청 FIFO 보다 먼저 만든다 */
+    cli_lock_fd = start_lock(lp, false);         /* 잠금 파일이 없으면 ECONNREFUSED */
+    if (cli_lock_fd < 0) return -1;
+    if (make_fifo(mp) < 0) {
+        /* 같은 번호가 실행 중이면 EADDRINUSE. 그 클라이언트의 FIFO 이므로 지우지 않는다. 닫으면 flock 도 풀린다 */
+        int e = errno;
+        close(cli_lock_fd);
+        cli_lock_fd = -1;
+        errno = e;
+        return -1;
+    }
 
     int keeper = -1;
     cli_resp_fd = open(mp, O_RDONLY | O_NONBLOCK);
     if (cli_resp_fd < 0) goto fail;
+    start_unlock(cli_lock_fd);                   /* 읽는 쪽이 생겼다. 같은 번호로 뒤에 오는 쪽은 EADDRINUSE 로 판정한다 */
     keeper = open(mp, O_WRONLY | O_NONBLOCK);
     if (keeper < 0) goto fail;
     if (clear_nonblock(cli_resp_fd) < 0) goto fail;
@@ -573,12 +661,6 @@ int tp_client_open(uint32_t client_id)
     }
     if (clear_nonblock(cli_req_fd) < 0) goto fail;
 
-    cli_lock_fd = open(lp, O_RDWR);
-    if (cli_lock_fd < 0) {
-        if (errno == ENOENT) errno = ECONNREFUSED;
-        goto fail;
-    }
-
     atomic_store(&cli_keeper_fd, keeper);
     cli_id = client_id;
     cli_opened = 1;
@@ -588,9 +670,11 @@ int tp_client_open(uint32_t client_id)
 fail:;
     int e = errno;
     if (keeper >= 0) close(keeper);
+    unlink(mp);                                  /* 내가 만든 FIFO 다 (같은 번호가 실행 중이면 위에서 지우지 않고 끝났다) */
     if (cli_resp_fd >= 0) { close(cli_resp_fd); cli_resp_fd = -1; }
     if (cli_req_fd >= 0)  { close(cli_req_fd);  cli_req_fd = -1; }
-    unlink(mp);
+    close(cli_lock_fd);                          /* 시작 구간에서 실패했으면 flock 도 함께 풀린다 */
+    cli_lock_fd = -1;
     errno = e;
     return -1;
 }

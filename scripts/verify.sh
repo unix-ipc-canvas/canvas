@@ -131,7 +131,7 @@ for t in T-40 T-41; do
 done
 
 # ---- T-10 ~ T-31 실행 검사: 세 버전 각각 서버를 띄워 클라이언트, 검증기, 시험 도구(apptest)로 확인한다 ----
-# CI 제한 시간(5분) 안에 끝나도록 요청 수를 작게 둔다. 클라이언트는 tmo 60 으로 감싼다(맨 위의 tmo 설명).
+# CI 제한 시간(10분) 안에 끝나도록 요청 수를 작게 둔다. 클라이언트는 tmo 60 으로 감싼다(맨 위의 tmo 설명).
 
 # 서버를 띄우고 "시작" 줄이 나올 때까지 기다린다. $1 = IPC, 나머지는 서버 옵션. 성공 0
 srv_start() {
@@ -185,7 +185,7 @@ run_clients() {
 
 srv_sum() { grep '^checksum' "$W/srv.out"; }
 
-RUN_T="T-10 T-11 T-12 T-13 T-14 T-15 T-16 T-17 T-18 T-19 T-21 T-22 T-30 T-31"
+RUN_T="T-10 T-11 T-12 T-13 T-14 T-15 T-16 T-17 T-18 T-19 T-21 T-22 T-23 T-25 T-26 T-30 T-31"
 app_have=""
 for i in pipe mq shm; do
     [ -x "bin/server_$i" ] && [ -x "bin/client_$i" ] && [ -x "bin/apptest_$i" ] && app_have="$app_have $i"
@@ -216,6 +216,62 @@ else
         else
             ng T-11 "$i: apptest $ra, 서버 $rc, $(srv_sum)"; cat "$log"
         fi
+
+        # T-23 접속 상태: HELLO 전·BYE 뒤의 요청은 처리하지 않는다(RESP_ERROR), 캔버스 그대로
+        srv_start "$i"
+        tmo 30 "bin/apptest_$i" state 6 >"$log" 2>&1; ra=$?
+        srv_stop; rc=$?
+        if [ "$ra" -eq 0 ] && [ "$rc" -eq 0 ] && [ "$(srv_sum)" = "$empty" ]; then
+            ok T-23 "$i: $(sed 's/^ok *//' "$log"), 체크섬 그대로"
+        else
+            ng T-23 "$i: apptest $ra, 서버 $rc, $(srv_sum)"; cat "$log"
+        fi
+
+        # T-25 서버가 멈춘 동안(kill -STOP 2초) 클라이언트 16개가 동시 요청 1024개씩 쌓아도, 다시 움직이면 모두 끝나고
+        # 체크섬이 정답과 같다(유한 버퍼와 채널이 가득 차도 교착 없이 풀린다). shm 은 클라이언트별 요청 링으로도 본다
+        envs="-"
+        [ "$i" = shm ] && envs="- OSP_SHM_REQ_RING=per"
+        for ev in $envs; do
+            tag=""
+            if [ "$ev" != - ]; then export "$ev"; tag=" $ev"; fi
+            srv_start "$i"
+            if [ "$ev" != - ]; then unset "${ev%%=*}"; fi
+            pids=""
+            for ((c = 0; c < 16; c++)); do
+                tmo 90 "bin/client_$i" -i "$c" -n 3000 -f 1024 -w 0 >"$W/c$c.out" 2>&1 &
+                pids="$pids $!"
+            done
+            sleep 0.3
+            kill -STOP "$SP" 2>/dev/null; sleep 2; kill -CONT "$SP" 2>/dev/null
+            cf=0
+            for p in $pids; do wait "$p" || cf=$((cf + 1)); done
+            srv_stop; rc=$?
+            if [ "$cf" = 0 ] && [ "$rc" = 0 ] && [ "$(srv_sum)" = "$(bin/verify -c 16 -n 3000 2>/dev/null)" ]; then
+                ok T-25 "$i$tag: 서버를 2초 멈춘 동안 클라이언트 16개 × 동시 1024개가 쌓여도 모두 끝남, 체크섬 = 검증기"
+            else
+                ng T-25 "$i$tag: 클라이언트 실패 $cf, 서버 $rc, $(srv_sum)"; tail -2 "$W/c0.out"
+            fi
+        done
+
+        # T-26 잘못된 실행 옵션·환경 변수: 서버가 뜨지 않고(종료 코드 1, 한 줄 오류) 자원을 남기지 않는다
+        bad26=""
+        case $i in
+            pipe) cases="OSP_PIPE_SZ=100 OSP_PIPE_SZ=abc" ;;
+            mq)   cases="" ;;
+            shm)  cases="OSP_SHM_CHUNK=100 OSP_SHM_REQ_RING=bogus OSP_SHM_REQ_CHUNKS=10 OSP_SHM_REQ_RING=per,OSP_SHM_REQ_CHUNKS=2048" ;;
+        esac
+        for ev in "-w 0" "-w 65" "-t 48" "-l nolock" $cases; do
+            if [ "${ev#-}" != "$ev" ]; then
+                # shellcheck disable=SC2086
+                tmo 10 "bin/server_$i" -p "$W/x.pgm" $ev >/dev/null 2>"$log"; rc=$?
+            else
+                ( for kv in ${ev//,/ }; do export "$kv"; done; exec timeout -k 5 10 "bin/server_$i" -p "$W/x.pgm" ) >/dev/null 2>"$log"; rc=$?
+            fi
+            lo=$(leftover)
+            if [ "$rc" != 1 ] || [ "$(wc -l <"$log")" -gt 2 ] || [ -n "$lo" ]; then bad26="$bad26 [$ev: 종료 코드 $rc, 남은 자원 $lo]"; fi
+        done
+        if [ -z "$bad26" ]; then ok T-26 "$i: 잘못된 옵션·환경 변수 $(( 4 + $(echo $cases | wc -w) ))종 모두 서버가 뜨지 않고 종료 코드 1, 남은 자원 없음"
+        else ng T-26 "$i:$bad26"; cat "$log"; fi
 
         # T-16 STATS 건수 = 보낸 DRAW + SNAPSHOT(워밍업 포함). 서버 시각 순서는 클라이언트가 응답마다 검사한다(어긋나면 종료 코드 1)
         srv_start "$i"
@@ -377,6 +433,17 @@ else
     if [ "$(echo "$app_have" | wc -w)" -lt 2 ]; then sk T-12 "버전이 하나뿐이라 비교할 수 없음"
     elif [ "$nsum" = 1 ]; then ok T-12 "세 버전 체크섬 같음:$sums12"
     else ng T-12 "버전마다 체크섬이 다름:$sums12"; fi
+fi
+
+# T-24 시작 구간 경쟁: 서버 둘을 같은 순간에 띄우면 하나만 뜨고, 같은 번호의 클라이언트 둘을 같은 순간에 띄우면 하나만
+# 거부된다(scripts/race-start.sh, 반복 10번, 바쁜 루프 2개로 선점을 늘린다). 반복을 늘린 실험은 docs/verification/README.md
+if [ -n "$app_have" ]; then
+    # shellcheck disable=SC2086
+    tmo 300 scripts/race-start.sh -n 10 -l 2 $app_have >"$log" 2>&1; rc=$?
+    if [ "$rc" -eq 0 ]; then ok T-24 "시작 구간 경쟁 없음: $(grep -c '^[AB] ' "$log")개 시험(세 버전 × 서버 둘·같은 번호 클라이언트 둘) 모두 하나만 성공"
+    else ng T-24 "시작 구간 경쟁"; cat "$log"; fi
+else
+    sk T-24 "실행 파일 없음"
 fi
 
 # T-20 남은 IPC 자원 없음 (우리 서버가 떠 있지 않을 때 실행한다). 위 실행 검사가 끝난 뒤의 상태도 함께 본다
