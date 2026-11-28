@@ -20,7 +20,7 @@
 | --- | --- |
 | 1장 | [요구사항](../requirements/README.md) |
 | 2장 | [측정 방법](../measurement/README.md), [1단계 측정 결과](../measurement/stage1.md) |
-| 3장 | [워크로드 명세와 성능 예측](../records/prediction.md) |
+| 3장 | [워크로드 명세와 성능 예측](../records/prediction.md)(2차), [1차 예측 원문](../records/prediction-round1.md), [1차 측정 결과](../measurement/stage2-round1.md) (3.3절, 부록 9.5) |
 | 4장 | [설계 명세](../design/README.md) |
 | 5장 | 소스 코드, [README의 사용 방법](../../README.md#사용-방법), 캡처 |
 | 6장 | [측정 방법](../measurement/README.md#2단계-실험), [2단계 측정 결과](../measurement/stage2.md) |
