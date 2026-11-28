@@ -34,6 +34,13 @@
 #   pipecpu    원인 확인(T9). 버퍼 1MB 에서 1MB 메시지가 느려지는 것이 쓰기·읽기가 겹치지 못해서인지.
 #              bench_pipe 를 CPU 하나(겹칠 수 없음)와 P코어 4개에서 버퍼 64KB·256KB·1MB × 메시지 64KB·256KB·1MB
 #              × -f 1·16 으로 5번 번갈아 (약 10분)                          -> results/exp-pipecpu/bench_pipe.csv
+#   pipesz30·shmring30·shmmem30  재측정(11/28~). 1차 본 측정의 흔들림(CPU 를 묶지 않아 18~64%)을 없애려고 설계 개선 전후를
+#              모두 P코어(CPU 0~3)에 묶고 30번 번갈아 잰다(번갈아 잴 때마다 앞뒤 순서를 바꾼다. 실행마다 REPS=1)
+#              pipesz30   pipe FIFO 버퍼 64KB / 1MB, 요청 종류별·기준 실험         -> results/exp-app-pipesz30/<64k|1m>-pcore-<번>/
+#              shmring30  세 IPC(shm 은 공유 링) / shm 클라이언트별 링, 기준·클라이언트 수 실험
+#                                                                     -> results/exp-app-shmring30/<shared|per>-pcore-<번>/
+#              shmmem30   shm 요청 링 기본 / 최소(257칸), 클라이언트 수·요청 종류별 실험 -> results/exp-app-shmmem30/<def|req>-pcore-<번>/
+#              EXPS="pipesz30 shmring30 shmmem30" scripts/exp-stage2.sh   (ALT 로 번갈아 잴 횟수를 바꾼다. 기본 30)
 # 반복은 5번(placement 는 2번). 표본을 모으는 placement 는 표본 수집이 CPU 를 써서 처리량을 비교에 쓰지 않는다.
 # pipesz, shmmem 은 서버 비교(results/exp-app-servercmp/)와 같은 방식이다: 조건들을 REPS=2 씩 다른 폴더로 번갈아 부른다.
 # pipesz 는 5번 번갈아 조건마다 10번(약 15~20분), shmmem 은 조건이 3개라 3번 번갈아 조건마다 6번(약 25분).
@@ -172,6 +179,30 @@ for e in $EXPS; do
                 done
             done
             python3 scripts/pipe-experiments.py cpu $B/bench_pipe.csv docs/assets/bench/exp-pipecpu.md >/dev/null || rc=1 ;;
+        pipesz30|shmring30|shmmem30)
+            # 앞뒤를 번갈아 재고, 짝수 번째에는 순서를 뒤집어 시간에 따라 바뀌는 조건이 한쪽에 몰리지 않게 한다
+            case $e in pipesz30) vs="64k 1m" ;; shmring30) vs="shared per" ;; shmmem30) vs="def req" ;; esac
+            for k in $(seq "${ALT:-30}"); do
+                order=$vs; [ $((k % 2)) -eq 0 ] && order=$(echo $vs | awk '{print $2, $1}')
+                for v in $order; do
+                    o=results/exp-app-$e/$v-pcore-$k
+                    case $e-$v in
+                        pipesz30-64k)     env -u OSP_PIPE_SZ REPS=1 IPCS=pipe EXPS="type base" OUT=$o \
+                                              taskset -c 0-3 scripts/app-bench.sh || rc=1 ;;
+                        pipesz30-1m)      env OSP_PIPE_SZ=1048576 REPS=1 IPCS=pipe EXPS="type base" OUT=$o \
+                                              taskset -c 0-3 scripts/app-bench.sh || rc=1 ;;
+                        shmring30-shared) env -u OSP_SHM_REQ_RING -u OSP_SHM_CHUNK -u OSP_SHM_REQ_CHUNKS -u OSP_SHM_RESP_CHUNKS -u OSP_PIPE_SZ \
+                                              REPS=1 IPCS="pipe mq shm" EXPS="base clients" OUT=$o taskset -c 0-3 scripts/app-bench.sh || rc=1 ;;
+                        shmring30-per)    env -u OSP_SHM_CHUNK -u OSP_SHM_REQ_CHUNKS -u OSP_SHM_RESP_CHUNKS OSP_SHM_REQ_RING=per \
+                                              REPS=1 IPCS=shm EXPS="base clients" OUT=$o taskset -c 0-3 scripts/app-bench.sh || rc=1 ;;
+                        shmmem30-def)     env -u OSP_SHM_REQ_RING -u OSP_SHM_CHUNK -u OSP_SHM_REQ_CHUNKS -u OSP_SHM_RESP_CHUNKS \
+                                              REPS=1 IPCS=shm EXPS="clients type" OUT=$o taskset -c 0-3 scripts/app-bench.sh || rc=1 ;;
+                        shmmem30-req)     env -u OSP_SHM_REQ_RING -u OSP_SHM_CHUNK -u OSP_SHM_RESP_CHUNKS OSP_SHM_REQ_CHUNKS=257 \
+                                              REPS=1 IPCS=shm EXPS="clients type" OUT=$o taskset -c 0-3 scripts/app-bench.sh || rc=1 ;;
+                    esac
+                done
+                echo "$e: $k/${ALT:-30} 끝"
+            done ;;
         *) echo "모르는 실험: $e" >&2; rc=1 ;;
     esac
 done
