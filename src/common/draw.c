@@ -1,27 +1,41 @@
 /*
- * draw.c - 그리기 클라이언트: 사람이 터미널에서 마우스로 그림판에 그린다 (요구사항 F-10)
+ * draw.c - 사람이 직접 그리는 대화형 클라이언트 (draw_pipe, draw_mq, draw_shm)
  *
- *   draw_<ipc> [-k 그림판] [-i 번호] [-I 갱신ms]
+ * 터미널에서 마우스로 캔버스에 그리고, 다른 클라이언트가 그린 것을 거의 실시간으로 본다.
+ * 여러 사람이 각자 터미널에서 실행하면 같은 캔버스에 동시에 그린다. 외부 라이브러리 없이 터미널 제어 문자만 쓴다.
  *
- * 마우스를 지원하는 터미널(Ptyxis, GNOME 터미널, xterm 등)에서 쓴다. 외부 라이브러리 없이 ANSI 이스케이프로 그린다.
- * 같은 그림판의 다른 클라이언트(사람, 자동 그리기 클라이언트)가 그린 것은 보이는 영역을 주기적으로 SNAPSHOT 해서 보여 준다.
- * 표준 입력이 터미널이 아니면 명령 줄 모드다 (시험·스크립트용): draw X Y W H V | snap X Y W H | room K | stats |
- * badtype | sleep MS | quit. 명령마다 응답을 기다린 뒤 결과 한 줄을 쓴다.
+ *   ./bin/draw_shm               번호는 비어 있는 것을 고른다 (-i 로 정할 수 있다)
+ *   왼쪽 버튼 끌기   붓으로 칠하기 (붓 모드) / 사각형 그리기 (사각형 모드)
+ *   휠, + -, 0       확대·축소, 전체 보기       방향키·hjkl  보는 곳 옮기기
+ *   1~9             색(더할 값) 고르기         b / r       붓 / 사각형 모드      [ ]  붓 크기
+ *   q, Ctrl+C       끝내기
  *
- * 스레드 (docs/design/README.md#스레드-설계)
- *   입력     터미널의 마우스·키(또는 명령 줄)를 읽어 DRAW 를 보낸다
- *   수신     응답을 받아 SNAPSHOT 내용을 거울(그림판 사본)에 쓰고 왕복 지연을 기록한다
- *   갱신     -I ms 마다 보이는 영역을 256칸씩 나눠 SNAPSHOT 하고 화면을 다시 그린다. 1초마다 STATS
- *   신호     SIGINT·SIGTERM(끝), SIGWINCH(창 크기)
+ * 캔버스의 연산은 응용 그대로 "더하기(mod 256)"다. 같은 곳에 겹쳐 그리면 값이 더해져 색이 바뀐다.
+ * 보이는 그림은 주기적으로(-I, 기본 150ms) 보이는 영역을 SNAPSHOT 으로 받아 그린다.
+ *
+ * 표준 입력이 터미널이 아니면 명령 줄을 읽는다 (시험·스크립트용, 화면을 그리지 않는다).
+ *   draw X Y W H V    사각형 그리기 (응답을 기다리지 않는다)
+ *   sync              보낸 요청의 응답을 모두 받을 때까지 기다린다
+ *   snap X Y W H      영역을 받아 "snap <바이트 수> <FNV-1a 64>" 를 출력한다. 전체 영역의 값은 서버 종료 체크섬과 같다
+ *   stats             "stats clients=<접속 수> draw=<서버가 처리한 DRAW 수>" 출력
+ *   sleep MS          기다리기
+ *   quit              끝내기 (입력이 끝나도 끝낸다)
+ *
+ * 스레드
+ *   입력   키·마우스(또는 명령 줄)를 읽어 DRAW 를 보내고 화면 상태를 바꾼다
+ *   수신   응답을 받는다. SNAPSHOT 응답은 보기 버퍼에 넣고 다시 그리라고 알린다
+ *   갱신   주기마다 보이는 영역의 SNAPSHOT 과 1초마다 STATS 를 보낸다 (SNAPSHOT 은 한 번에 하나만 띄운다)
+ *   화면   다시 그리라는 알림을 받으면 화면 전체를 한 번의 write 로 그린다
+ *   신호   SIGINT·SIGTERM(끝내기), SIGWINCH(터미널 크기 바뀜)을 sigwait 로 받는다
+ *   main   접속, 스레드 시작과 정리
+ * 공유 상태(보기 버퍼, 화면 상태, 통계)는 mutex 하나로 보호하고, 다시 그리기와 응답 대기는 조건변수로 알린다.
  */
 #define _GNU_SOURCE
 #include <errno.h>
-#include <fcntl.h>
 #include <getopt.h>
-#include <poll.h>
 #include <pthread.h>
-#include <semaphore.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -33,692 +47,910 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "canvas.h"
 #include "proto.h"
 #include "transport.h"
 #include "util.h"
 
-#define NSLOT 128u
-#define SLOT_BITS 10
+static const char *IPC_NAME = "?";       /* 실행 파일 이름(draw_shm)에서 정한다 */
 
-/* ---- 요청 표 (자동 그리기 클라이언트와 같은 방식) ---- */
+#define SLOTS 4096u                     /* 띄워 둔 요청 기록 (req_id % SLOTS) */
+#define TOP 1                           /* 화면 위 상태 줄 수 */
+#define BOTTOM 1                        /* 화면 아래 도움말 줄 수 */
 
-typedef struct {
-    atomic_int state;
-    uint64_t   req_id, t0;
-    uint32_t   type, room;
-    uint16_t   x, y, w, h;
-} slot_t;
+/* 더할 값 9가지. 서로 더해도 0(바탕)이 잘 나오지 않게 고른 값 */
+static const uint8_t PALETTE[9] = { 40, 72, 104, 136, 168, 200, 232, 24, 56 };
 
-static slot_t   slots[NSLOT];
-static uint32_t free_stack[NSLOT], free_top;
-static pthread_mutex_t free_mtx = PTHREAD_MUTEX_INITIALIZER;
-static sem_t free_sem;
-static uint64_t id_base;
-static atomic_ullong seq;
+typedef struct { uint8_t type; uint64_t t_send; uint16_t x, y, w, h; bool used; } slot_t;
 
-static uint32_t my_id, room;
-static atomic_bool quitting, dead;
-static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;   /* 거울, 화면 상태, 아래 값들 */
-static pthread_cond_t  cond = PTHREAD_COND_INITIALIZER;
-static uint32_t inflight;
+static struct {
+    /* 설정 */
+    uint32_t id;
+    int interval_ms;
+    bool tty;
 
-/* 거울: 보고 있는 그림판의 사본 */
-static uint8_t mirror[CANVAS_W * CANVAS_H];
-static bool dirty = true;
+    /* 전송 */
+    _Atomic uint64_t next_id;
+    uint64_t base_id;
+    uint8_t *rbuf;
 
-/* 상태 줄 */
-static double last_rtt_us, avg_rtt_us;
-static uint64_t n_rtt;
-static stats_resp_t stats;
-static bool have_stats;
+    /* 아래는 mtx 로 보호한다 */
+    pthread_mutex_t mtx;
+    pthread_cond_t redraw;              /* 화면 스레드를 깨운다 */
+    pthread_cond_t idle;                /* 띄운 요청이 0 이 되었다 */
+    slot_t slot[SLOTS];
+    uint64_t outstanding;
+    bool quit, dirty, server_gone;
+    uint64_t last_id;                   /* 마지막 STATS 의 req_id. 이 응답을 받으면 수신 스레드가 끝난다 */
+    bool last_sent;
 
-/* 명령 줄 모드의 마지막 결과 */
-static uint32_t last_err;
-static uint64_t snap_sum, snap_nz, snap_fnv;
+    int cols, rows;                     /* 터미널 크기 */
+    uint32_t vx, vy, scale;             /* 보이는 영역의 왼쪽 위(캔버스 좌표)와 확대 배율(화면 점 하나 = 캔버스 scale 칸) */
+    uint8_t *view;                      /* 마지막으로 받은 영역 */
+    uint32_t sx, sy, sw, sh;            /* view 가 담은 영역 */
+    bool have_view, snap_busy;
 
-static bool tty;
-static int refresh_ms = 150;
+    int color;                          /* PALETTE 번호 */
+    bool brush_mode;
+    int brush;                          /* 붓 크기 (화면 점) */
+    int mx, my;                         /* 마우스 위치 (화면 점) */
+    bool drag;
+    int ax, ay;                         /* 사각형 시작점 (화면 점) */
+    int lx, ly;                         /* 붓이 마지막으로 칠한 점 (화면 점) */
+
+    uint32_t n_clients;
+    uint64_t srv_draw, my_draw, my_err;
+    double rtt_us;
+    char note[96];
+
+    /* 명령 줄 모드 */
+    pthread_cond_t got;                 /* snap·stats 결과가 왔다 */
+    bool want_snap, snap_done, want_stats, stats_done;
+    uint64_t snap_sum;
+    size_t snap_len;
+} D = { .mtx = PTHREAD_MUTEX_INITIALIZER, .redraw = PTHREAD_COND_INITIALIZER,
+        .idle = PTHREAD_COND_INITIALIZER, .got = PTHREAD_COND_INITIALIZER };
+
+static struct termios term_saved;
+static bool term_raw;
+
+/* ---- 터미널 ---- */
+
+static void out_all(const char *s, size_t n)
+{
+    while (n) {
+        ssize_t w = write(STDOUT_FILENO, s, n);
+        if (w < 0) { if (errno == EINTR) continue; return; }
+        s += w; n -= (size_t)w;
+    }
+}
+static void out(const char *s) { out_all(s, strlen(s)); }
+
+static void term_restore(void)
+{
+    if (!term_raw) return;
+    out("\033[?1006l\033[?1002l\033[?1000l\033[?7h\033[?25h\033[0m\033[?1049l");
+    tcsetattr(STDIN_FILENO, TCSAFLUSH, &term_saved);
+    term_raw = false;
+}
+
+static int term_setup(void)
+{
+    if (tcgetattr(STDIN_FILENO, &term_saved) < 0) return -1;
+    struct termios t = term_saved;
+    t.c_lflag &= ~(tcflag_t)(ICANON | ECHO | ISIG | IEXTEN);
+    t.c_iflag &= ~(tcflag_t)(IXON | ICRNL);
+    t.c_cc[VMIN] = 1;
+    t.c_cc[VTIME] = 0;
+    if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &t) < 0) return -1;
+    term_raw = true;
+    atexit(term_restore);
+    /* 대체 화면, 커서 숨김, 마우스(누름·뗌·끌기, SGR 형식) */
+    out("\033[?1049h\033[?25l\033[?7l\033[?1000h\033[?1002h\033[?1006h");     /* ?7l: 줄 끝에서 넘기지 않는다 */
+    return 0;
+}
+
+static void term_size(int *cols, int *rows)
+{
+    struct winsize ws;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 20 && ws.ws_row > 6) {
+        *cols = ws.ws_col; *rows = ws.ws_row;
+    } else {
+        *cols = 80; *rows = 24;
+    }
+}
+
+/* ---- 보기 영역 (mtx 를 쥐고 부른다) ---- */
+
+static int view_w(void) { return D.cols; }                          /* 화면 점 가로 = 칸 수 */
+static int view_h(void) { return 2 * (D.rows - TOP - BOTTOM); }     /* 위아래 반칸 문자(▀)로 칸 하나에 점 둘 */
+
+static uint32_t fit_scale(void)
+{
+    /* 캔버스 전체가 들어가는 가장 작은 정수 배율 (화면을 되도록 넓게 쓴다) */
+    uint32_t w = view_w() > 0 ? (uint32_t)view_w() : 1, h = view_h() > 0 ? (uint32_t)view_h() : 1;
+    uint32_t sx = (CANVAS_W + w - 1) / w, sy = (CANVAS_H + h - 1) / h;
+    uint32_t s = sx > sy ? sx : sy;
+    return s < 1 ? 1 : s;
+}
+
+static void clamp_view(void)
+{
+    uint32_t w = (uint32_t)view_w() * D.scale, h = (uint32_t)view_h() * D.scale;
+    if (w >= CANVAS_W) D.vx = 0; else if (D.vx + w > CANVAS_W) D.vx = CANVAS_W - w;
+    if (h >= CANVAS_H) D.vy = 0; else if (D.vy + h > CANVAS_H) D.vy = CANVAS_H - h;
+}
+
+/* 보이는 영역 (캔버스 좌표, 캔버스 안으로 자름) */
+static void view_rect(uint32_t *x, uint32_t *y, uint32_t *w, uint32_t *h)
+{
+    uint32_t vw = (uint32_t)view_w() * D.scale, vh = (uint32_t)view_h() * D.scale;
+    *x = D.vx; *y = D.vy;
+    *w = D.vx + vw > CANVAS_W ? CANVAS_W - D.vx : vw;
+    *h = D.vy + vh > CANVAS_H ? CANVAS_H - D.vy : vh;
+}
+
+/* 화면 점 → 캔버스 좌표. 캔버스 밖이면 false */
+static bool to_canvas(int px, int py, uint32_t *cx, uint32_t *cy)
+{
+    if (px < 0 || py < 0) return false;
+    uint64_t x = D.vx + (uint64_t)px * D.scale, y = D.vy + (uint64_t)py * D.scale;
+    if (x >= CANVAS_W || y >= CANVAS_H) return false;
+    *cx = (uint32_t)x; *cy = (uint32_t)y;
+    return true;
+}
 
 /* ---- 보내기 ---- */
 
-static int send_req(uint32_t type, const void *payload, uint32_t plen, uint16_t x, uint16_t y, uint16_t w, uint16_t h)
+/* 요청 하나를 보낸다. snap 이면 영역을 기록해 둔다. mtx 를 쥐지 않고 부른다 */
+static int send_req(uint32_t type, const void *payload, uint32_t len, const snap_req_t *area, bool last)
 {
-    if (atomic_load(&dead)) return -1;
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    ts.tv_sec += 3;
-    while (sem_timedwait(&free_sem, &ts) < 0) {
-        if (errno == EINTR) continue;
-        return -1;                                   /* 3초 동안 칸이 비지 않는다 (서버가 멈췄다) */
-    }
-    if (atomic_load(&dead)) { sem_post(&free_sem); return -1; }
-    pthread_mutex_lock(&free_mtx);
-    uint32_t k = free_stack[--free_top];
-    pthread_mutex_unlock(&free_mtx);
-    pthread_mutex_lock(&mtx);
-    inflight++;
-    pthread_mutex_unlock(&mtx);
+    msg_hdr_t h;
+    memset(&h, 0, sizeof h);
+    h.type = type;
+    h.client_id = D.id;
+    h.req_id = atomic_fetch_add(&D.next_id, 1);
+    h.payload_len = len;
 
-    slot_t *s = &slots[k];
-    msg_hdr_t hd = { .type = type, .client_id = my_id, .req_id = id_base | (atomic_fetch_add(&seq, 1) << SLOT_BITS) | k,
-                     .payload_len = plen, .room = room };
-    s->req_id = hd.req_id;
-    s->type = type;
-    s->room = room;
-    s->x = x; s->y = y; s->w = w; s->h = h;
-    s->t0 = now_ns();
-    atomic_store_explicit(&s->state, 1, memory_order_release);
-    if (tp_send_req(&hd, payload) < 0) {
-        atomic_store(&s->state, 0);
-        pthread_mutex_lock(&free_mtx);
-        free_stack[free_top++] = k;
-        pthread_mutex_unlock(&free_mtx);
-        pthread_mutex_lock(&mtx);
-        inflight--;
-        pthread_cond_broadcast(&cond);
-        pthread_mutex_unlock(&mtx);
-        sem_post(&free_sem);
-        atomic_store(&dead, true);
+    pthread_mutex_lock(&D.mtx);
+    slot_t *s = &D.slot[h.req_id % SLOTS];
+    if (s->used) {                       /* 4096개가 밀려 있다: 서버가 매우 느리다. 이번 요청은 보내지 않는다 */
+        pthread_mutex_unlock(&D.mtx);
+        errno = EAGAIN;
+        return -1;
+    }
+    *s = (slot_t){ .type = (uint8_t)type, .t_send = now_ns(), .used = true };
+    if (area) { s->x = area->x; s->y = area->y; s->w = area->w; s->h = area->h; }
+    if (last) { D.last_id = h.req_id; D.last_sent = true; }     /* 응답보다 먼저 세운다 */
+    D.outstanding++;
+    pthread_mutex_unlock(&D.mtx);
+
+    if (tp_send_req(&h, payload) < 0) {
+        int e = errno;
+        pthread_mutex_lock(&D.mtx);
+        s->used = false;
+        D.outstanding--;
+        if (last) D.last_sent = false;
+        if (e == EPIPE) { D.server_gone = true; D.quit = true; pthread_cond_broadcast(&D.redraw); }
+        pthread_cond_broadcast(&D.idle);
+        pthread_mutex_unlock(&D.mtx);
+        errno = e;
         return -1;
     }
     return 0;
 }
 
-static int send_draw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t v)
+static void send_draw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t v)
 {
-    if (x >= CANVAS_W || y >= CANVAS_H) return 0;
+    if (w == 0 || h == 0 || x >= CANVAS_W || y >= CANVAS_H) return;
     if (x + w > CANVAS_W) w = CANVAS_W - x;
     if (y + h > CANVAS_H) h = CANVAS_H - y;
     draw_req_t d = { .x = (uint16_t)x, .y = (uint16_t)y, .w = (uint16_t)w, .h = (uint16_t)h, .v = v };
-    return send_req(REQ_DRAW, &d, sizeof d, d.x, d.y, d.w, d.h);
+    send_req(REQ_DRAW, &d, sizeof d, NULL, false);
 }
 
-static int send_snap(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
+static int send_snapshot(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 {
-    snap_req_t s = { .x = (uint16_t)x, .y = (uint16_t)y, .w = (uint16_t)w, .h = (uint16_t)h };
-    return send_req(REQ_SNAPSHOT, &s, sizeof s, s.x, s.y, s.w, s.h);
+    snap_req_t a = { .x = (uint16_t)x, .y = (uint16_t)y, .w = (uint16_t)w, .h = (uint16_t)h };
+    return send_req(REQ_SNAPSHOT, &a, sizeof a, &a, false);
 }
 
-/* 띄운 요청의 응답이 모두 올 때까지 기다린다. ms 를 넘기면 false */
-static bool drain(int ms)
+/* ---- 수신 스레드 ---- */
+
+static uint64_t fnv1a(const uint8_t *p, size_t n)
 {
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    ts.tv_sec += ms / 1000;
-    ts.tv_nsec += (long)(ms % 1000) * 1000000L;
-    if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
-    pthread_mutex_lock(&mtx);
-    int rc = 0;
-    while (inflight > 0 && !atomic_load(&dead) && rc == 0) rc = pthread_cond_timedwait(&cond, &mtx, &ts);
-    bool ok = inflight == 0;
-    pthread_mutex_unlock(&mtx);
-    return ok;
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 0x100000001b3ull; }
+    return h;
 }
-
-/* ---- 수신 ---- */
 
 static void *recv_main(void *arg)
 {
     (void)arg;
-    uint8_t *buf = malloc(APP_MAX_RESP);
-    msg_hdr_t hd;
-    while (buf) {
-        ssize_t n = tp_recv_resp(&hd, buf, APP_MAX_RESP);
-        uint64_t t5 = now_ns();
-        if (n < 0) {
+    for (;;) {
+        msg_hdr_t h;
+        ssize_t r = tp_recv_resp(&h, D.rbuf, MAX_PAYLOAD);
+        if (r < 0) {
             if (errno == EMSGSIZE) continue;
+            pthread_mutex_lock(&D.mtx);
+            D.server_gone = true;
+            D.quit = true;
+            D.outstanding = 0;
+            snprintf(D.note, sizeof D.note, "서버가 끝났다");
+            pthread_cond_broadcast(&D.redraw);
+            pthread_cond_broadcast(&D.idle);
+            pthread_cond_broadcast(&D.got);
+            pthread_mutex_unlock(&D.mtx);
+            return NULL;
+        }
+        uint64_t t = now_ns();
+        pthread_mutex_lock(&D.mtx);
+        slot_t *s = &D.slot[h.req_id % SLOTS];
+        if (h.req_id < D.base_id || !s->used) {     /* 예전 세션의 응답이거나 이미 받은 번호: 버린다 */
+            pthread_mutex_unlock(&D.mtx);
+            continue;
+        }
+        bool ok = h.type == RESP_OK;
+        const uint8_t *body = D.rbuf + sizeof(srv_ts_t);
+        size_t blen = (size_t)r > sizeof(srv_ts_t) ? (size_t)r - sizeof(srv_ts_t) : 0;
+        switch (s->type) {
+        case REQ_DRAW:
+            if (ok) D.my_draw++; else D.my_err++;
+            D.rtt_us = (double)(t - s->t_send) / 1e3;
+            break;
+        case REQ_SNAPSHOT:
+            D.snap_busy = false;
+            if (ok && blen == (size_t)s->w * s->h) {
+                if (D.want_snap) {
+                    D.snap_sum = fnv1a(body, blen);
+                    D.snap_len = blen;
+                    D.want_snap = false;
+                    D.snap_done = true;
+                    pthread_cond_broadcast(&D.got);
+                } else {
+                    memcpy(D.view, body, blen);
+                    D.sx = s->x; D.sy = s->y; D.sw = s->w; D.sh = s->h;
+                    D.have_view = true;
+                    D.dirty = true;
+                    pthread_cond_signal(&D.redraw);
+                }
+            }
+            break;
+        case REQ_STATS:
+            if (ok && blen >= sizeof(stats_resp_t)) {
+                stats_resp_t st;
+                memcpy(&st, body, sizeof st);
+                D.n_clients = st.n_clients;
+                D.srv_draw = st.n_draw;
+                if (D.want_stats) { D.want_stats = false; D.stats_done = true; pthread_cond_broadcast(&D.got); }
+                D.dirty = true;
+                pthread_cond_signal(&D.redraw);
+            }
             break;
         }
-        uint32_t k = (uint32_t)(hd.req_id & ((1u << SLOT_BITS) - 1));
-        if (k >= NSLOT || atomic_load_explicit(&slots[k].state, memory_order_acquire) != 1 || slots[k].req_id != hd.req_id)
-            continue;
-        slot_t *s = &slots[k];
-        pthread_mutex_lock(&mtx);
-        if (hd.type == RESP_ERROR && (size_t)n >= sizeof(srv_ts_t) + sizeof(uint32_t)) {
-            memcpy(&last_err, buf + sizeof(srv_ts_t), sizeof last_err);
-        } else if (hd.type == RESP_OK) {
-            last_err = 0;
-            if (s->type == REQ_SNAPSHOT && (size_t)n == sizeof(srv_ts_t) + (size_t)s->w * s->h && s->room == room) {
-                const uint8_t *p = buf + sizeof(srv_ts_t);
-                uint64_t sum = 0, nz = 0, f = 0xcbf29ce484222325ull;
-                for (uint32_t r = 0; r < s->h; r++) {
-                    memcpy(mirror + (size_t)(s->y + r) * CANVAS_W + s->x, p + (size_t)r * s->w, s->w);
-                    for (uint32_t c = 0; c < s->w; c++) {
-                        uint8_t v = p[(size_t)r * s->w + c];
-                        sum += v; nz += v != 0;
-                        f = (f ^ v) * 0x100000001b3ull;
-                    }
-                }
-                snap_sum = sum; snap_nz = nz; snap_fnv = f;
-                dirty = true;
-            } else if (s->type == REQ_DRAW) {
-                last_rtt_us = (double)(t5 - s->t0) / 1000.0;
-                n_rtt++;
-                avg_rtt_us += (last_rtt_us - avg_rtt_us) / (double)(n_rtt < 100 ? n_rtt : 100);
-            } else if (s->type == REQ_STATS && (size_t)n >= sizeof(srv_ts_t) + sizeof stats) {
-                memcpy(&stats, buf + sizeof(srv_ts_t), sizeof stats);
-                have_stats = true;
-            }
-        }
-        bool bye = s->type == REQ_BYE;
-        atomic_store_explicit(&s->state, 0, memory_order_release);
-        pthread_mutex_lock(&free_mtx);
-        free_stack[free_top++] = k;
-        pthread_mutex_unlock(&free_mtx);
-        if (--inflight == 0) pthread_cond_broadcast(&cond);
-        pthread_mutex_unlock(&mtx);
-        sem_post(&free_sem);
-        if (bye) break;
-    }
-    free(buf);
-    atomic_store(&dead, true);
-    pthread_mutex_lock(&mtx);
-    pthread_cond_broadcast(&cond);
-    pthread_mutex_unlock(&mtx);
-    for (uint32_t i = 0; i < NSLOT; i++) sem_post(&free_sem);
-    return NULL;
-}
-
-/* ---- 화면 ---- */
-
-static int cols = 80, rows = 24;
-static int zoom = 4;                         /* 화면 점 하나 = zoom × zoom 칸 */
-static int vx, vy;                           /* 보이는 영역의 왼쪽 위 (그림판 좌표) */
-static uint8_t color = 3;                    /* 1 ~ 9 */
-static int brush = 8;
-static bool rect_mode;
-static struct termios saved;
-static atomic_bool resized = true;
-
-static uint8_t color_value(int k) { return (uint8_t)(k * 28); }
-
-/* 값 → RGB. 0 은 배경, 나머지는 색상환을 따라 고르게 */
-static void value_rgb(uint8_t v, int *r, int *g, int *b)
-{
-    if (v == 0) { *r = 30; *g = 30; *b = 46; return; }
-    double h = (double)v / 256.0 * 6.0, s = 0.70, val = 0.95;
-    int i = (int)h;
-    double f = h - i, p = val * (1 - s), q = val * (1 - s * f), t = val * (1 - s * (1 - f));
-    double rr, gg, bb;
-    switch (i % 6) {
-    case 0: rr = val; gg = t; bb = p; break;
-    case 1: rr = q; gg = val; bb = p; break;
-    case 2: rr = p; gg = val; bb = t; break;
-    case 3: rr = p; gg = q; bb = val; break;
-    case 4: rr = t; gg = p; bb = val; break;
-    default: rr = val; gg = p; bb = q; break;
-    }
-    *r = (int)(rr * 255); *g = (int)(gg * 255); *b = (int)(bb * 255);
-}
-
-static int view_w(void) { return cols * zoom; }
-static int view_h(void) { return (rows - 1) * 2 * zoom; }
-
-static void clamp_view(void)
-{
-    if (vx > (int)CANVAS_W - view_w()) vx = (int)CANVAS_W - view_w();
-    if (vy > (int)CANVAS_H - view_h()) vy = (int)CANVAS_H - view_h();
-    if (vx < 0) vx = 0;
-    if (vy < 0) vy = 0;
-}
-
-/* 화면 점 하나에 해당하는 zoom × zoom 칸 중 가장 큰 값 (가는 선이 줄여 보여도 사라지지 않게) */
-static uint8_t sample(int px, int py)
-{
-    int x0 = vx + px * zoom, y0 = vy + py * zoom;
-    if (x0 >= (int)CANVAS_W || y0 >= (int)CANVAS_H) return 0;
-    uint8_t m = 0;
-    for (int y = y0; y < y0 + zoom && y < (int)CANVAS_H; y++)
-        for (int x = x0; x < x0 + zoom && x < (int)CANVAS_W; x++)
-            if (mirror[(size_t)y * CANVAS_W + x] > m) m = mirror[(size_t)y * CANVAS_W + x];
-    return m;
-}
-
-static char *frame;
-static size_t frame_cap;
-
-static void put(size_t *len, const char *s, size_t n)
-{
-    if (*len + n > frame_cap) return;
-    memcpy(frame + *len, s, n);
-    *len += n;
-}
-
-static void render(void)
-{
-    size_t need = (size_t)cols * rows * 48 + 1024;
-    if (need > frame_cap) { free(frame); frame = malloc(need); frame_cap = frame ? need : 0; }
-    if (!frame) return;
-    size_t len = 0;
-    char tmp[96];
-    put(&len, "\x1b[H", 3);
-    pthread_mutex_lock(&mtx);
-    for (int r = 0; r < rows - 1; r++) {
-        int lf = -1, lb = -1;
-        snprintf(tmp, sizeof tmp, "\x1b[%d;1H", r + 1);
-        put(&len, tmp, strlen(tmp));
-        for (int c = 0; c < cols; c++) {
-            uint8_t up = sample(c, r * 2), dn = sample(c, r * 2 + 1);
-            int a, b2, cc;
-            if (up != lf) {
-                value_rgb(up, &a, &b2, &cc);
-                int k = snprintf(tmp, sizeof tmp, "\x1b[38;2;%d;%d;%dm", a, b2, cc);
-                put(&len, tmp, (size_t)k);
-                lf = up;
-            }
-            if (dn != lb) {
-                value_rgb(dn, &a, &b2, &cc);
-                int k = snprintf(tmp, sizeof tmp, "\x1b[48;2;%d;%d;%dm", a, b2, cc);
-                put(&len, tmp, (size_t)k);
-                lb = dn;
-            }
-            put(&len, "\xe2\x96\x80", 3);            /* ▀ 위 반쪽 = 글자색, 아래 반쪽 = 배경색 */
-        }
-    }
-    int a, b2, cc;
-    value_rgb(color_value(color), &a, &b2, &cc);
-    int k = snprintf(tmp, sizeof tmp, "\x1b[%d;1H\x1b[0m\x1b[2K\x1b[48;2;%d;%d;%dm  \x1b[0m ", rows, a, b2, cc);
-    put(&len, tmp, (size_t)k);
-    char st[320];
-    int sl = snprintf(st, sizeof st,
-                      "draw_%s #%u 그림판 %u | 접속 %u | DRAW 왕복 %.0fµs (평균 %.0f) | 색 %u %s %d | 1:%d (%d,%d) | q 끝",
-                      tp_name(), my_id, room, have_stats ? stats.n_clients : 0, last_rtt_us, avg_rtt_us, color,
-                      rect_mode ? "사각형" : "붓", brush, zoom, vx, vy);
-    put(&len, st, (size_t)sl);
-    dirty = false;
-    pthread_mutex_unlock(&mtx);
-    ssize_t w = write(STDOUT_FILENO, frame, len);
-    (void)w;
-}
-
-static void query_size(void)
-{
-    struct winsize ws;
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 10 && ws.ws_row > 3) {
-        pthread_mutex_lock(&mtx);
-        cols = ws.ws_col;
-        rows = ws.ws_row;
-        clamp_view();
-        dirty = true;
-        pthread_mutex_unlock(&mtx);
+        s->used = false;
+        D.outstanding--;
+        if (D.outstanding == 0) pthread_cond_broadcast(&D.idle);
+        bool last = D.last_sent && h.req_id == D.last_id;
+        pthread_mutex_unlock(&D.mtx);
+        if (last) return NULL;
     }
 }
 
-/* 보이는 영역을 256칸 타일로 나눠 SNAPSHOT 한다 */
-static void request_view(void)
+/* ---- 갱신 스레드 ---- */
+
+static void sleep_ms(int ms)
 {
-    pthread_mutex_lock(&mtx);
-    int x0 = vx, y0 = vy, x1 = vx + view_w(), y1 = vy + view_h();
-    pthread_mutex_unlock(&mtx);
-    if (x1 > (int)CANVAS_W) x1 = CANVAS_W;
-    if (y1 > (int)CANVAS_H) y1 = CANVAS_H;
-    for (int y = y0; y < y1; y += SNAP_MAX_SIDE)
-        for (int x = x0; x < x1; x += SNAP_MAX_SIDE) {
-            int w = x1 - x < (int)SNAP_MAX_SIDE ? x1 - x : (int)SNAP_MAX_SIDE;
-            int h = y1 - y < (int)SNAP_MAX_SIDE ? y1 - y : (int)SNAP_MAX_SIDE;
-            if (w > 0 && h > 0 && send_snap((uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h) < 0) return;
-        }
+    struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
+    while (nanosleep(&ts, &ts) < 0 && errno == EINTR) { }
 }
 
 static void *refresh_main(void *arg)
 {
     (void)arg;
     uint64_t last_stats = 0;
-    while (!atomic_load(&quitting) && !atomic_load(&dead)) {
-        if (atomic_exchange(&resized, false)) query_size();
+    for (;;) {
+        pthread_mutex_lock(&D.mtx);
+        if (D.quit) { pthread_mutex_unlock(&D.mtx); return NULL; }
+        uint32_t x, y, w, h;
+        view_rect(&x, &y, &w, &h);
+        bool snap = !D.snap_busy;
+        if (snap) D.snap_busy = true;
+        pthread_mutex_unlock(&D.mtx);
+        if (snap && send_snapshot(x, y, w, h) < 0) {
+            pthread_mutex_lock(&D.mtx);
+            D.snap_busy = false;
+            pthread_mutex_unlock(&D.mtx);
+        }
         uint64_t t = now_ns();
-        request_view();
-        if (t - last_stats > 1000000000ull) {
-            send_req(REQ_STATS, NULL, 0, 0, 0, 0, 0);
-            last_stats = t;
+        if (t - last_stats > 1000000000ull) { send_req(REQ_STATS, NULL, 0, NULL, false); last_stats = t; }
+        sleep_ms(D.interval_ms);
+    }
+}
+
+/* ---- 화면 스레드 ---- */
+
+/* 값 → 색. 0 은 바탕, 나머지는 색상환을 돈다 (같은 값은 늘 같은 색) */
+static void color_of(uint8_t v, int *r, int *g, int *b)
+{
+    if (v == 0) { *r = 24; *g = 27; *b = 38; return; }
+    double hue = (double)v / 256.0 * 6.0;
+    int i = (int)hue;
+    double f = hue - i, q = 1 - f;
+    double rr, gg, bb;
+    switch (i % 6) {
+    case 0: rr = 1; gg = f; bb = 0; break;
+    case 1: rr = q; gg = 1; bb = 0; break;
+    case 2: rr = 0; gg = 1; bb = f; break;
+    case 3: rr = 0; gg = q; bb = 1; break;
+    case 4: rr = f; gg = 0; bb = 1; break;
+    default: rr = 1; gg = 0; bb = q; break;
+    }
+    *r = (int)(60 + rr * 195); *g = (int)(60 + gg * 195); *b = (int)(60 + bb * 195);
+}
+
+/* 화면 점 (px, py) 에 보일 값. 그 점이 덮는 캔버스 칸들 중 가장 큰 값 (작은 그림도 보이게) */
+static uint8_t sample(int px, int py)
+{
+    uint32_t cx, cy;
+    if (!to_canvas(px, py, &cx, &cy) || !D.have_view) return 0;
+    if (cx < D.sx || cy < D.sy) return 0;
+    uint32_t ox = cx - D.sx, oy = cy - D.sy;
+    if (ox >= D.sw || oy >= D.sh) return 0;
+    uint32_t step = D.scale > 4 ? D.scale / 4 : 1, m = 0;
+    for (uint32_t j = 0; j < D.scale && oy + j < D.sh; j += step)
+        for (uint32_t i = 0; i < D.scale && ox + i < D.sw; i += step) {
+            uint8_t v = D.view[(size_t)(oy + j) * D.sw + ox + i];
+            if (v > m) m = v;
         }
-        drain(1000);
-        render();
-        struct timespec ts = { 0, (long)refresh_ms * 1000000L };
-        nanosleep(&ts, NULL);
+    return (uint8_t)m;
+}
+
+typedef struct { char *p; size_t n, cap; } buf_t;
+static void bput(buf_t *b, const char *s, size_t n)
+{
+    if (b->n + n > b->cap) {
+        size_t c = b->cap ? b->cap * 2 : 1 << 16;
+        while (c < b->n + n) c *= 2;
+        char *p = realloc(b->p, c);
+        if (!p) return;
+        b->p = p; b->cap = c;
     }
-    return NULL;
+    memcpy(b->p + b->n, s, n);
+    b->n += n;
+}
+static void bprintf(buf_t *b, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void bprintf(buf_t *b, const char *fmt, ...)
+{
+    char tmp[512];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(tmp, sizeof tmp, fmt, ap);
+    va_end(ap);
+    if (n > 0) bput(b, tmp, (size_t)n < sizeof tmp ? (size_t)n : sizeof tmp - 1);
 }
 
-/* ---- 그리기 입력 ---- */
-
-/* 한 획 안에서 칠한 붓 칸. 같은 칸을 두 번 더하면 색이 바뀌므로(더하기 연산) 칸마다 한 번만 칠한다 */
-#define STROKE_CAP 65536u
-static uint32_t stroke_keys[STROKE_CAP];
-static bool stroke_used[STROKE_CAP];
-static uint32_t stroke_n;
-
-static void stroke_reset(void) { memset(stroke_used, 0, sizeof stroke_used); stroke_n = 0; }
-
-static bool stroke_add(uint32_t key)
+/* 사각형 미리보기·붓 위치에 겹쳐 그릴 테두리인가 */
+static bool overlay(int px, int py)
 {
-    if (stroke_n > STROKE_CAP / 2) stroke_reset();
-    uint32_t h = (key * 2654435761u) % STROKE_CAP;
-    while (stroke_used[h]) {
-        if (stroke_keys[h] == key) return false;
-        h = (h + 1) % STROKE_CAP;
+    if (D.drag && !D.brush_mode) {
+        int x0 = D.ax < D.mx ? D.ax : D.mx, x1 = D.ax < D.mx ? D.mx : D.ax;
+        int y0 = D.ay < D.my ? D.ay : D.my, y1 = D.ay < D.my ? D.my : D.ay;
+        return px >= x0 && px <= x1 && py >= y0 && py <= y1 && (px == x0 || px == x1 || py == y0 || py == y1);
     }
-    stroke_used[h] = true;
-    stroke_keys[h] = key;
-    stroke_n++;
-    return true;
+    if (D.brush_mode) {
+        int h = D.brush / 2;
+        int x0 = D.mx - h, y0 = D.my - h, x1 = x0 + D.brush - 1, y1 = y0 + D.brush - 1;
+        return px >= x0 && px <= x1 && py >= y0 && py <= y1 && (px == x0 || px == x1 || py == y0 || py == y1);
+    }
+    return false;
 }
 
-static void paint_at(int cx, int cy)
+static void render(buf_t *b)
 {
-    if (cx < 0 || cy < 0 || cx >= (int)CANVAS_W || cy >= (int)CANVAS_H) return;
-    uint32_t gx = (uint32_t)cx / (uint32_t)brush, gy = (uint32_t)cy / (uint32_t)brush;
-    if (!stroke_add(gy * 4096u + gx)) return;
-    uint32_t x = gx * (uint32_t)brush, y = gy * (uint32_t)brush;
-    uint8_t v = color_value(color);
-    /* 기다리지 않고 거울에도 바로 반영한다. 다음 SNAPSHOT 이 서버의 값으로 덮는다 */
-    pthread_mutex_lock(&mtx);
-    for (uint32_t r = y; r < y + (uint32_t)brush && r < CANVAS_H; r++)
-        for (uint32_t c = x; c < x + (uint32_t)brush && c < CANVAS_W; c++) mirror[(size_t)r * CANVAS_W + c] += v;
-    dirty = true;
-    pthread_mutex_unlock(&mtx);
-    send_draw(x, y, (uint32_t)brush, (uint32_t)brush, v);
-}
-
-static int last_cx = -1, last_cy = -1, anchor_x, anchor_y;
-
-static void stroke_to(int cx, int cy)
-{
-    if (last_cx < 0) { paint_at(cx, cy); last_cx = cx; last_cy = cy; return; }
-    int dx = cx - last_cx, dy = cy - last_cy;
-    int steps = (abs(dx) > abs(dy) ? abs(dx) : abs(dy)) / (brush > 1 ? brush / 2 : 1) + 1;
-    for (int i = 1; i <= steps; i++) paint_at(last_cx + dx * i / steps, last_cy + dy * i / steps);
-    last_cx = cx;
-    last_cy = cy;
-}
-
-static void cell_to_canvas(int col, int row, int *cx, int *cy)
-{
-    *cx = vx + (col - 1) * zoom + zoom / 2;
-    *cy = vy + (row - 1) * 2 * zoom + zoom;
-}
-
-static void on_mouse(int b, int col, int row, bool release)
-{
-    if (b == 64 || b == 65) {                        /* 휠: 확대 / 축소 */
-        pthread_mutex_lock(&mtx);
-        int cx, cy;
-        cell_to_canvas(col, row, &cx, &cy);
-        int nz = b == 64 ? zoom / 2 : zoom * 2;
-        if (nz >= 1 && nz <= 16) {
-            zoom = nz;
-            vx = cx - (col - 1) * zoom;
-            vy = cy - (row - 1) * 2 * zoom;
-            clamp_view();
+    b->n = 0;
+    bput(b, "\033[H", 3);
+    /* 위 상태 줄 */
+    uint32_t cx = 0, cy = 0;
+    bool in = to_canvas(D.mx, D.my, &cx, &cy);
+    int r, g, bl;
+    color_of(PALETTE[D.color], &r, &g, &bl);
+    char line[512];
+    int n = snprintf(line, sizeof line,
+        " draw_%s  #%u  접속 %u명  서버 DRAW %llu  내 DRAW %llu  왕복 %.2fms  %s  확대 1/%u  %s%u,%u  %s",
+        IPC_NAME, D.id, D.n_clients, (unsigned long long)D.srv_draw, (unsigned long long)D.my_draw, D.rtt_us / 1000.0,
+        D.brush_mode ? "붓" : "사각형", D.scale, in ? "" : "(밖) ", cx, cy, D.note);
+    (void)n;
+    bprintf(b, "\033[0m\033[48;2;40;44;60m\033[38;2;230;233;240m%s \033[48;2;%d;%d;%dm  \033[48;2;40;44;60m 색 %d", line, r, g, bl, D.color + 1);
+    bput(b, "\033[K", 3);
+    /* 그림 */
+    int pr = -1, pg = -1, pb = -1, qr = -1, qg = -1, qb = -1;
+    for (int row = 0; row < D.rows - TOP - BOTTOM; row++) {
+        bprintf(b, "\033[%d;1H", row + 1 + TOP);
+        for (int col = 0; col < D.cols; col++) {
+            int ur, ug, ub, lr, lg, lb;
+            int py = row * 2;
+            uint32_t ox, oy;
+            if (overlay(col, py)) { ur = ug = ub = 255; }
+            else if (!to_canvas(col, py, &ox, &oy)) { ur = 10; ug = 11; ub = 14; }        /* 캔버스 밖 */
+            else color_of(sample(col, py), &ur, &ug, &ub);
+            if (overlay(col, py + 1)) { lr = lg = lb = 255; }
+            else if (!to_canvas(col, py + 1, &ox, &oy)) { lr = 10; lg = 11; lb = 14; }
+            else color_of(sample(col, py + 1), &lr, &lg, &lb);
+            if (ur != pr || ug != pg || ub != pb) { bprintf(b, "\033[38;2;%d;%d;%dm", ur, ug, ub); pr = ur; pg = ug; pb = ub; }
+            if (lr != qr || lg != qg || lb != qb) { bprintf(b, "\033[48;2;%d;%d;%dm", lr, lg, lb); qr = lr; qg = lg; qb = lb; }
+            bput(b, "\xe2\x96\x80", 3);          /* ▀ : 위 반칸 = 글자색, 아래 반칸 = 바탕색 */
         }
-        dirty = true;
-        pthread_mutex_unlock(&mtx);
-        return;
     }
-    if (row >= rows) return;                         /* 상태 줄 */
-    int cx, cy;
-    cell_to_canvas(col, row, &cx, &cy);
-    int btn = b & 3;
-    bool motion = b & 32;
-    if (btn != 0 && !release) return;                /* 왼쪽 버튼만 */
-    if (rect_mode) {
-        if (!release && !motion) { anchor_x = cx; anchor_y = cy; }
-        else if (release) {
-            int x0 = anchor_x < cx ? anchor_x : cx, y0 = anchor_y < cy ? anchor_y : cy;
-            int x1 = anchor_x > cx ? anchor_x : cx, y1 = anchor_y > cy ? anchor_y : cy;
-            if (x0 < 0) x0 = 0;
-            if (y0 < 0) y0 = 0;
-            send_draw((uint32_t)x0, (uint32_t)y0, (uint32_t)(x1 - x0 + 1), (uint32_t)(y1 - y0 + 1), color_value(color));
-        }
-        return;
-    }
-    if (release) { last_cx = last_cy = -1; stroke_reset(); return; }
-    stroke_to(cx, cy);
+    /* 아래 도움말 줄 */
+    bprintf(b, "\033[%d;1H\033[0m\033[48;2;40;44;60m\033[38;2;170;178;196m", D.rows);
+    bprintf(b, " 끌기:%s  1-9:색  b/r:붓/사각형  [ ]:붓 %d  휠·+/-:확대  0:전체  방향키:이동  q:끝   (겹치면 값이 더해져 색이 바뀐다)",
+            D.brush_mode ? "칠하기" : "사각형", D.brush);
+    bput(b, "\033[K\033[0m", 7);
 }
 
-static void on_key(int ch)
-{
-    pthread_mutex_lock(&mtx);
-    int step = view_w() / 4;
-    switch (ch) {
-    case 'q': case 3: atomic_store(&quitting, true); break;
-    case 'b': rect_mode = false; break;
-    case 'r': rect_mode = true; break;
-    case '[': if (brush > 1) brush /= 2; break;
-    case ']': if (brush < 64) brush *= 2; break;
-    case '+': case '=': if (zoom > 1) zoom /= 2; break;
-    case '-': if (zoom < 16) zoom *= 2; break;
-    case '0': zoom = 8; vx = vy = 0; break;
-    case 'h': case 'D': vx -= step; break;
-    case 'l': case 'C': vx += step; break;
-    case 'k': case 'A': vy -= view_h() / 4; break;
-    case 'j': case 'B': vy += view_h() / 4; break;
-    default:
-        if (ch >= '1' && ch <= '9') color = (uint8_t)(ch - '0');
-        break;
-    }
-    clamp_view();
-    dirty = true;
-    pthread_mutex_unlock(&mtx);
-}
-
-/* 터미널 입력: 키와 SGR 마우스 보고(ESC [ < b ; x ; y M/m), 방향키(ESC [ A~D) */
-static void *input_tty(void *arg)
+static void *screen_main(void *arg)
 {
     (void)arg;
-    char buf[256];
-    char seq_buf[64];
-    int sl = 0;
-    bool in_esc = false;
-    while (!atomic_load(&quitting) && !atomic_load(&dead)) {
-        struct pollfd pf = { STDIN_FILENO, POLLIN, 0 };
-        if (poll(&pf, 1, 200) <= 0) continue;
-        ssize_t n = read(STDIN_FILENO, buf, sizeof buf);
-        if (n <= 0) break;
-        for (ssize_t i = 0; i < n; i++) {
-            char ch = buf[i];
-            if (!in_esc) {
-                if (ch == 0x1b) { in_esc = true; sl = 0; continue; }
-                on_key((unsigned char)ch);
-                continue;
-            }
-            if (sl < (int)sizeof seq_buf - 1) seq_buf[sl++] = ch;
-            seq_buf[sl] = 0;
-            if (sl == 1 && ch != '[') { in_esc = false; continue; }
-            if (sl >= 2 && (ch == 'M' || ch == 'm') && seq_buf[1] == '<') {
-                int b, x, y;
-                if (sscanf(seq_buf + 2, "%d;%d;%d", &b, &x, &y) == 3) on_mouse(b, x, y, ch == 'm');
-                in_esc = false;
-            } else if (sl == 2 && ch >= 'A' && ch <= 'D') {
-                on_key(ch);
-                in_esc = false;
-            } else if (sl >= 2 && ((ch >= 'A' && ch <= 'Z') || ch == '~') && seq_buf[1] != '<') {
-                in_esc = false;
-            }
-        }
+    buf_t b = { 0 };
+    pthread_mutex_lock(&D.mtx);
+    for (;;) {
+        while (!D.dirty && !D.quit) pthread_cond_wait(&D.redraw, &D.mtx);
+        if (D.quit) break;
+        D.dirty = false;
+        render(&b);
+        pthread_mutex_unlock(&D.mtx);
+        out_all(b.p, b.n);              /* 그리는 동안은 잠그지 않는다 */
+        pthread_mutex_lock(&D.mtx);
     }
-    atomic_store(&quitting, true);
+    pthread_mutex_unlock(&D.mtx);
+    free(b.p);
     return NULL;
 }
 
-/* 명령 줄 모드 (표준 입력이 터미널이 아닐 때) */
-static void *input_cmd(void *arg)
+/* ---- 신호 스레드 ---- */
+
+static sigset_t sigs;
+
+static void *signal_main(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        int sig;
+        if (sigwait(&sigs, &sig) != 0) continue;
+        pthread_mutex_lock(&D.mtx);
+        if (sig == SIGWINCH) {
+            term_size(&D.cols, &D.rows);
+            D.scale = D.scale ? D.scale : fit_scale();
+            clamp_view();
+            D.dirty = true;
+            pthread_cond_signal(&D.redraw);
+            pthread_mutex_unlock(&D.mtx);
+            continue;
+        }
+        if (sig == SIGUSR1) { pthread_mutex_unlock(&D.mtx); return NULL; }   /* main 이 끝내라고 보냄 */
+        D.quit = true;
+        pthread_cond_broadcast(&D.redraw);
+        pthread_cond_broadcast(&D.got);
+        pthread_mutex_unlock(&D.mtx);
+    }
+}
+
+/* ---- 입력 스레드 (터미널) ---- */
+
+/* 한 번 끄는 동안 이미 칠한 화면 점. 응용의 DRAW는 값을 더하므로 붓 정사각형이 겹친 곳이
+ * 두 번 더해지지 않게, 칠하지 않은 점만 보낸다. 입력 스레드만 mtx 를 쥐고 쓴다 */
+static struct {
+    uint8_t *bits;
+    int w, h;
+    uint32_t vx, vy, scale;
+} M;
+
+static void stroke_begin(void)
+{
+    int w = view_w(), h = view_h();
+    if (w <= 0 || h <= 0) return;
+    if (!M.bits || M.w != w || M.h != h) {
+        free(M.bits);
+        M.bits = malloc((size_t)w * (size_t)h);
+        M.w = M.bits ? w : 0; M.h = M.bits ? h : 0;
+    }
+    if (M.bits) memset(M.bits, 0, (size_t)w * (size_t)h);
+    M.vx = D.vx; M.vy = D.vy; M.scale = D.scale;
+}
+
+static void stroke(int px, int py)
+{
+    /* 붓: 마우스 위치를 가운데로 붓 크기 정사각형. 줄마다 아직 칠하지 않은 점의 구간을 사각형 하나로 보낸다 */
+    if (!M.bits || M.w != view_w() || M.h != view_h() || M.vx != D.vx || M.vy != D.vy || M.scale != D.scale)
+        stroke_begin();                                         /* 끄는 중에 보기가 바뀌었으면 새로 시작 */
+    if (!M.bits) return;
+    int half = D.brush / 2;
+    int x0 = px - half, y0 = py - half, x1 = x0 + D.brush, y1 = y0 + D.brush;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > M.w) x1 = M.w;
+    if (y1 > M.h) y1 = M.h;
+    uint8_t v = PALETTE[D.color];
+    for (int y = y0; y < y1; y++) {
+        int x = x0;
+        while (x < x1) {
+            while (x < x1 && M.bits[(size_t)y * M.w + x]) x++;
+            int a = x;
+            while (x < x1 && !M.bits[(size_t)y * M.w + x]) M.bits[(size_t)y * M.w + x++] = 1;
+            if (x == a) continue;
+            uint32_t cx, cy;
+            if (!to_canvas(a, y, &cx, &cy)) continue;
+            uint64_t ex = D.vx + (uint64_t)x * D.scale, ey = D.vy + (uint64_t)(y + 1) * D.scale;
+            if (ex > CANVAS_W) ex = CANVAS_W;
+            if (ey > CANVAS_H) ey = CANVAS_H;
+            uint32_t w = (uint32_t)(ex - cx), hh = (uint32_t)(ey - cy);
+            pthread_mutex_unlock(&D.mtx);
+            send_draw(cx, cy, w, hh, v);
+            pthread_mutex_lock(&D.mtx);
+        }
+    }
+}
+
+static void zoom(int dir, int px, int py)
+{
+    uint32_t cx, cy;
+    bool in = to_canvas(px, py, &cx, &cy);
+    uint32_t ns = dir > 0 ? (D.scale > 1 ? D.scale / 2 : 1) : (D.scale < fit_scale() ? D.scale * 2 : D.scale);
+    if (ns == D.scale) return;
+    D.scale = ns;
+    if (in) {   /* 마우스 아래 칸이 그대로 그 자리에 있게 */
+        int64_t vx = (int64_t)cx - (int64_t)px * ns, vy = (int64_t)cy - (int64_t)py * ns;
+        D.vx = vx < 0 ? 0 : (uint32_t)vx;
+        D.vy = vy < 0 ? 0 : (uint32_t)vy;
+    }
+    clamp_view();
+    D.have_view = false;            /* 배율이 바뀐 영역을 새로 받을 때까지 비워 둔다 */
+}
+
+static void pan(int dx, int dy)
+{
+    int64_t step = (int64_t)D.scale * 8;
+    int64_t vx = (int64_t)D.vx + dx * step, vy = (int64_t)D.vy + dy * step;
+    D.vx = vx < 0 ? 0 : (uint32_t)vx;
+    D.vy = vy < 0 ? 0 : (uint32_t)vy;
+    clamp_view();
+}
+
+/* SGR 마우스: ESC [ < b ; x ; y (M|m) */
+static void mouse(int b, int x, int y, bool press)
+{
+    int px = x - 1, py = (y - 1 - TOP) * 2;     /* 칸의 위쪽 점. 반칸 정밀도는 쓰지 않는다 */
+    D.mx = px; D.my = py;
+    bool motion = b & 32;
+    int btn = b & 3;
+    if (b & 64) { zoom(btn == 0 ? 1 : -1, px, py); return; }    /* 휠 */
+    if (btn != 0) return;                                       /* 왼쪽 버튼만 */
+    if (press && !motion) {                                     /* 누름 */
+        D.drag = true; D.ax = px; D.ay = py; D.lx = px; D.ly = py;
+        if (D.brush_mode) { stroke_begin(); stroke(px, py); }
+    } else if (press && motion) {                               /* 끌기 */
+        if (D.drag && D.brush_mode) {
+            /* 마우스를 빨리 움직이면 보고 사이가 벌어진다. 마지막 점부터 붓 크기의 절반 간격으로 이어 칠한다 */
+            int dx = px - D.lx, dy = py - D.ly;
+            int n = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+            int gap = D.brush / 2 > 0 ? D.brush / 2 : 1;
+            int steps = (n + gap - 1) / gap;
+            int lx = D.lx, ly = D.ly;
+            for (int k = 1; k <= steps; k++) stroke(lx + dx * k / steps, ly + dy * k / steps);
+            D.lx = px; D.ly = py;
+        }
+    } else if (!press && D.drag) {                              /* 뗌 */
+        D.drag = false;
+        if (!D.brush_mode) {
+            int x0 = D.ax < px ? D.ax : px, x1 = D.ax < px ? px : D.ax;
+            int y0 = D.ay < py ? D.ay : py, y1 = (D.ay < py ? py : D.ay) + 1;   /* 칸 하나 = 점 둘, 아래 점까지 */
+            /* 사각형의 캔버스 좌표 [X0, X1) × [Y0, Y1). 캔버스 밖으로 끈 부분은 캔버스 끝까지로 자른다 */
+            int64_t X0 = (int64_t)D.vx + (int64_t)x0 * D.scale, X1 = (int64_t)D.vx + (int64_t)(x1 + 1) * D.scale;
+            int64_t Y0 = (int64_t)D.vy + (int64_t)y0 * D.scale, Y1 = (int64_t)D.vy + (int64_t)(y1 + 1) * D.scale;
+            if (X0 < 0) X0 = 0;
+            if (Y0 < 0) Y0 = 0;
+            if (X1 > CANVAS_W) X1 = CANVAS_W;
+            if (Y1 > CANVAS_H) Y1 = CANVAS_H;
+            if (X1 > X0 && Y1 > Y0) {
+                uint32_t cx = (uint32_t)X0, cy = (uint32_t)Y0, w = (uint32_t)(X1 - X0), h = (uint32_t)(Y1 - Y0);
+                uint8_t v = PALETTE[D.color];
+                pthread_mutex_unlock(&D.mtx);
+                send_draw(cx, cy, w, h, v);
+                pthread_mutex_lock(&D.mtx);
+            }
+        }
+    }
+}
+
+static void *input_tty_main(void *arg)
+{
+    (void)arg;
+    unsigned char buf[256];
+    size_t have = 0;
+    for (;;) {
+        ssize_t r = read(STDIN_FILENO, buf + have, sizeof buf - have);
+        pthread_mutex_lock(&D.mtx);
+        if (D.quit || r == 0 || (r < 0 && errno != EINTR)) { D.quit = true; pthread_cond_broadcast(&D.redraw); pthread_mutex_unlock(&D.mtx); return NULL; }
+        if (r < 0) { pthread_mutex_unlock(&D.mtx); continue; }
+        have += (size_t)r;
+        size_t i = 0;
+        while (i < have) {
+            unsigned char c = buf[i];
+            if (c == 27) {
+                if (i + 2 >= have) break;                           /* 나머지가 아직 안 왔다 */
+                if (buf[i + 1] == '[' && buf[i + 2] == '<') {        /* 마우스 */
+                    size_t j = i + 3;
+                    while (j < have && buf[j] != 'M' && buf[j] != 'm') j++;
+                    if (j >= have) { if (have - i > 64) i = have; break; }
+                    int b = 0, x = 0, y = 0;
+                    char tmp[64];
+                    size_t len = j - (i + 3) < sizeof tmp - 1 ? j - (i + 3) : sizeof tmp - 1;
+                    memcpy(tmp, buf + i + 3, len); tmp[len] = 0;
+                    if (sscanf(tmp, "%d;%d;%d", &b, &x, &y) == 3) mouse(b, x, y, buf[j] == 'M');
+                    i = j + 1;
+                } else if (buf[i + 1] == '[') {                     /* 방향키 */
+                    switch (buf[i + 2]) {
+                    case 'A': pan(0, -1); break;
+                    case 'B': pan(0, 1); break;
+                    case 'C': pan(1, 0); break;
+                    case 'D': pan(-1, 0); break;
+                    }
+                    i += 3;
+                } else {
+                    i += 2;
+                }
+                continue;
+            }
+            switch (c) {
+            case 'q': case 3: D.quit = true; break;                 /* 3 = Ctrl+C (원시 모드라 신호가 아니다) */
+            case 'b': D.brush_mode = true; break;
+            case 'r': D.brush_mode = false; break;
+            case '[': if (D.brush > 1) D.brush--; break;
+            case ']': if (D.brush < 32) D.brush++; break;
+            case '+': case '=': zoom(1, view_w() / 2, view_h() / 2); break;
+            case '-': zoom(-1, view_w() / 2, view_h() / 2); break;
+            case '0': D.scale = fit_scale(); D.vx = D.vy = 0; D.have_view = false; break;
+            case 'h': pan(-1, 0); break;
+            case 'j': pan(0, 1); break;
+            case 'k': pan(0, -1); break;
+            case 'l': pan(1, 0); break;
+            default:
+                if (c >= '1' && c <= '9') D.color = c - '1';
+            }
+            i++;
+        }
+        memmove(buf, buf + i, have - i);
+        have -= i;
+        D.dirty = true;
+        pthread_cond_signal(&D.redraw);
+        bool q = D.quit;
+        if (q) pthread_cond_broadcast(&D.redraw);
+        pthread_mutex_unlock(&D.mtx);
+        if (q) return NULL;
+    }
+}
+
+/* ---- 입력 스레드 (명령 줄) ---- */
+
+static bool wait_idle_locked(void)
+{
+    while (D.outstanding > 0 && !D.server_gone) pthread_cond_wait(&D.idle, &D.mtx);
+    return !D.server_gone;
+}
+
+static void *input_cmd_main(void *arg)
 {
     (void)arg;
     char line[256];
-    while (!atomic_load(&quitting) && fgets(line, sizeof line, stdin)) {
+    while (fgets(line, sizeof line, stdin)) {
         unsigned x, y, w, h, v;
-        char cmd[16] = "";
-        if (sscanf(line, "%15s", cmd) != 1) continue;
-        if (strcmp(cmd, "quit") == 0) break;
-        if (strcmp(cmd, "draw") == 0 && sscanf(line + 4, "%u %u %u %u %u", &x, &y, &w, &h, &v) == 5) {
-            draw_req_t d = { .x = (uint16_t)x, .y = (uint16_t)y, .w = (uint16_t)w, .h = (uint16_t)h, .v = (uint8_t)v };
-            if (send_req(REQ_DRAW, &d, sizeof d, d.x, d.y, d.w, d.h) < 0 || !drain(5000)) break;
-            pthread_mutex_lock(&mtx);
-            if (last_err) printf("error %u\n", last_err); else printf("ok\n");
-            pthread_mutex_unlock(&mtx);
-        } else if (strcmp(cmd, "snap") == 0 && sscanf(line + 4, "%u %u %u %u", &x, &y, &w, &h) == 4) {
-            snap_req_t s = { .x = (uint16_t)x, .y = (uint16_t)y, .w = (uint16_t)w, .h = (uint16_t)h };
-            pthread_mutex_lock(&mtx);
-            snap_sum = snap_nz = 0; snap_fnv = 0;
-            pthread_mutex_unlock(&mtx);
-            if (send_req(REQ_SNAPSHOT, &s, sizeof s, s.x, s.y, s.w, s.h) < 0 || !drain(5000)) break;
-            pthread_mutex_lock(&mtx);
-            if (last_err) printf("error %u\n", last_err);
-            else printf("snap %u %u %u %u sum=%llu nz=%llu fnv=%016llx\n", x, y, w, h, (unsigned long long)snap_sum,
-                        (unsigned long long)snap_nz, (unsigned long long)snap_fnv);
-            pthread_mutex_unlock(&mtx);
-        } else if (strcmp(cmd, "room") == 0 && sscanf(line + 4, "%u", &v) == 1) {
-            room = v;                                /* 서버의 그림판 수를 넘으면 다음 요청이 오류로 돌아온다 */
-            printf("ok\n");
-        } else if (strcmp(cmd, "stats") == 0) {
-            if (send_req(REQ_STATS, NULL, 0, 0, 0, 0, 0) < 0 || !drain(5000)) break;
-            pthread_mutex_lock(&mtx);
-            printf("stats draw=%llu snapshot=%llu error=%llu clients=%u rooms=%u workers=%u\n",
-                   (unsigned long long)stats.n_draw, (unsigned long long)stats.n_snapshot,
-                   (unsigned long long)stats.n_error, stats.n_clients, stats.n_rooms, stats.n_workers);
-            pthread_mutex_unlock(&mtx);
-        } else if (strcmp(cmd, "badtype") == 0) {
-            if (send_req(99, NULL, 0, 0, 0, 0, 0) < 0 || !drain(5000)) break;
-            pthread_mutex_lock(&mtx);
-            if (last_err) printf("error %u\n", last_err); else printf("ok\n");
-            pthread_mutex_unlock(&mtx);
-        } else if (strcmp(cmd, "sleep") == 0 && sscanf(line + 5, "%u", &v) == 1) {
-            struct timespec ts = { v / 1000, (long)(v % 1000) * 1000000L };
-            nanosleep(&ts, NULL);
-        } else {
-            printf("? %s", line);
+        int ms;
+        pthread_mutex_lock(&D.mtx);
+        bool gone = D.quit;
+        pthread_mutex_unlock(&D.mtx);
+        if (gone) break;
+        if (sscanf(line, "draw %u %u %u %u %u", &x, &y, &w, &h, &v) == 5) {
+            if (canvas_rect_ok(x, y, w, h) && v < 256) send_draw(x, y, w, h, (uint8_t)v);
+            else printf("error draw %u %u %u %u\n", x, y, w, h);
+        } else if (strncmp(line, "sync", 4) == 0) {
+            pthread_mutex_lock(&D.mtx);
+            bool ok = wait_idle_locked();
+            printf("sync %s draw_ok=%llu draw_err=%llu\n", ok ? "ok" : "server-gone",
+                   (unsigned long long)D.my_draw, (unsigned long long)D.my_err);
+            pthread_mutex_unlock(&D.mtx);
+        } else if (sscanf(line, "snap %u %u %u %u", &x, &y, &w, &h) == 4) {
+            if (!canvas_rect_ok(x, y, w, h)) { printf("error snap\n"); fflush(stdout); continue; }
+            pthread_mutex_lock(&D.mtx);
+            wait_idle_locked();                 /* 앞서 보낸 DRAW 가 반영된 뒤에 받는다 */
+            D.want_snap = true; D.snap_done = false;
+            pthread_mutex_unlock(&D.mtx);
+            int sr = send_snapshot(x, y, w, h);
+            pthread_mutex_lock(&D.mtx);
+            if (sr < 0) { D.want_snap = false; printf("error snap send\n"); }
+            while (sr == 0 && !D.snap_done && !D.server_gone) pthread_cond_wait(&D.got, &D.mtx);
+            if (D.snap_done) printf("snap %zu %016llx\n", D.snap_len, (unsigned long long)D.snap_sum);
+            pthread_mutex_unlock(&D.mtx);
+        } else if (strncmp(line, "stats", 5) == 0) {
+            pthread_mutex_lock(&D.mtx);
+            wait_idle_locked();
+            D.want_stats = true; D.stats_done = false;
+            pthread_mutex_unlock(&D.mtx);
+            int sr = send_req(REQ_STATS, NULL, 0, NULL, false);
+            pthread_mutex_lock(&D.mtx);
+            if (sr < 0) { D.want_stats = false; printf("error stats send\n"); }
+            while (sr == 0 && !D.stats_done && !D.server_gone) pthread_cond_wait(&D.got, &D.mtx);
+            if (D.stats_done) printf("stats clients=%u draw=%llu\n", D.n_clients, (unsigned long long)D.srv_draw);
+            pthread_mutex_unlock(&D.mtx);
+        } else if (sscanf(line, "sleep %d", &ms) == 1) {
+            if (ms > 0) sleep_ms(ms);
+        } else if (strncmp(line, "quit", 4) == 0) {
+            break;
+        } else if (line[0] != '\n' && line[0] != '#') {
+            printf("error unknown: %s", line);
         }
         fflush(stdout);
     }
-    atomic_store(&quitting, true);
-    return NULL;
-}
-
-/* ---- 신호 ---- */
-
-static void *sig_main(void *arg)
-{
-    (void)arg;
-    sigset_t set;
-    sigemptyset(&set);
-    sigaddset(&set, SIGINT);
-    sigaddset(&set, SIGTERM);
-    sigaddset(&set, SIGWINCH);
-    sigaddset(&set, SIGUSR1);
-    for (;;) {
-        int sig;
-        if (sigwait(&set, &sig) != 0) continue;
-        if (sig == SIGUSR1) break;
-        if (sig == SIGWINCH) { atomic_store(&resized, true); continue; }
-        if (atomic_exchange(&quitting, true)) {          /* 두 번째: 기다리지 않고 끝낸다 */
-            if (tty) {
-                static const char fin[] = "\x1b[0m\x1b[?1002l\x1b[?1006l\x1b[?25h\x1b[?1049l";
-                tcsetattr(STDIN_FILENO, TCSANOW, &saved);
-                ssize_t w = write(STDOUT_FILENO, fin, sizeof fin - 1);
-                (void)w;
-            }
-            tp_client_close();
-            _exit(1);
-        }
-    }
+    pthread_mutex_lock(&D.mtx);
+    D.quit = true;
+    pthread_cond_broadcast(&D.redraw);
+    pthread_mutex_unlock(&D.mtx);
     return NULL;
 }
 
 /* ---- main ---- */
 
+static int hello(void)
+{
+    msg_hdr_t h;
+    memset(&h, 0, sizeof h);
+    h.type = REQ_HELLO;
+    h.client_id = D.id;
+    h.req_id = atomic_fetch_add(&D.next_id, 1);
+    uint64_t want = h.req_id;
+    if (tp_send_req(&h, NULL) < 0) return -1;
+    for (;;) {
+        if (tp_recv_resp(&h, D.rbuf, MAX_PAYLOAD) < 0) return -1;
+        if (h.req_id != want) continue;
+        if (h.type != RESP_OK) { errno = EPROTO; return -1; }
+        return 0;
+    }
+}
+
+static void usage(const char *p)
+{
+    fprintf(stderr,
+        "사용법: %s [-i 번호] [-I 갱신ms]\n"
+        "  -i N   클라이언트 번호 0~%u (기본: 비어 있는 번호를 고른다)\n"
+        "  -I MS  보이는 영역을 다시 받는 주기 (기본 150, 20~5000)\n"
+        "  표준 입력이 터미널이면 마우스로 그리는 화면, 아니면 명령 줄(draw/sync/snap/stats/sleep/quit)을 읽는다\n",
+        p, MAX_CLIENTS - 1);
+}
+
 int main(int argc, char **argv)
 {
-    int c;
-    int want_id = -1;
-    while ((c = getopt(argc, argv, "k:i:I:h")) != -1) {
-        switch (c) {
-        case 'k': room = (uint32_t)strtoul(optarg, NULL, 10); break;
-        case 'i': want_id = atoi(optarg); break;
-        case 'I': refresh_ms = atoi(optarg); if (refresh_ms < 20) refresh_ms = 20; break;
-        default:
-            fprintf(stderr, "사용법: %s [-k 그림판] [-i 번호] [-I 갱신ms]\n", argv[0]);
-            return c == 'h' ? 0 : 2;
+    sigemptyset(&sigs);
+    sigaddset(&sigs, SIGINT);
+    sigaddset(&sigs, SIGTERM);
+    sigaddset(&sigs, SIGWINCH);
+    sigaddset(&sigs, SIGUSR1);
+    pthread_sigmask(SIG_BLOCK, &sigs, NULL);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = SIG_IGN;
+    sigaction(SIGPIPE, &sa, NULL);
+
+    const char *base = strrchr(argv[0], '_');
+    if (base && base[1]) IPC_NAME = base + 1;
+    long id = -1;
+    D.interval_ms = 150;
+    int opt;
+    while ((opt = getopt(argc, argv, "i:I:h")) != -1) {
+        char *end;
+        switch (opt) {
+        case 'i': id = strtol(optarg, &end, 10); if (*end || id < 0 || id >= (long)MAX_CLIENTS) { usage(argv[0]); return 2; } break;
+        case 'I': D.interval_ms = (int)strtol(optarg, &end, 10); if (*end || D.interval_ms < 20 || D.interval_ms > 5000) { usage(argv[0]); return 2; } break;
+        default: usage(argv[0]); return opt == 'h' ? 0 : 2;
         }
     }
-    tty = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
-    id_base = (uint64_t)getpid() << 40;
-    for (uint32_t i = 0; i < NSLOT; i++) free_stack[i] = NSLOT - 1 - i;
-    free_top = NSLOT;
-    sem_init(&free_sem, 0, NSLOT);
+    D.tty = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
+    D.rbuf = malloc(MAX_PAYLOAD);
+    D.view = malloc((size_t)CANVAS_W * CANVAS_H);
+    if (!D.rbuf || !D.view) { perror("malloc"); return 1; }
 
-    sigset_t set;
-    sigemptyset(&set);
-    sigaddset(&set, SIGINT);
-    sigaddset(&set, SIGTERM);
-    sigaddset(&set, SIGWINCH);
-    sigaddset(&set, SIGUSR1);
-    pthread_sigmask(SIG_BLOCK, &set, NULL);
-
-    /* 번호: -i 가 없으면 1023 부터 내려가며 비어 있는 번호를 고른다 (실행기는 0 부터 쓴다) */
+    /* 접속: 번호를 주지 않았으면 0부터 비어 있는 번호를 찾는다 */
+    char eb[128];
     int rc = -1;
-    for (int id = want_id >= 0 ? want_id : (int)MAX_CLIENTS - 1; id >= 0; id--) {
-        rc = tp_client_open((uint32_t)id);
-        if (rc == 0) { my_id = (uint32_t)id; break; }
-        if (errno != EADDRINUSE || want_id >= 0) break;
+    for (long i = id < 0 ? 0 : id; i < (long)MAX_CLIENTS; i++) {
+        D.id = (uint32_t)i;
+        rc = tp_client_open(D.id);
+        if (rc == 0 || errno != EADDRINUSE || id >= 0) break;
     }
     if (rc < 0) {
-        char eb[128];
-        fprintf(stderr, "draw_%s: %s\n", tp_name(),
-                errno == ECONNREFUSED ? "서버가 없다" : errno == EADDRINUSE ? "같은 번호의 클라이언트가 실행 중이다"
-                                                                            : err_str(errno, eb, sizeof eb));
+        fprintf(stderr, "draw_%s: 접속 실패: %s\n", IPC_NAME,
+                errno == ECONNREFUSED ? "서버가 없다" : errno == EADDRINUSE ? "빈 번호가 없다" : err_str(errno, eb, sizeof eb));
         return 1;
     }
-
-    pthread_t rth, ith, fth, sth;
-    pthread_create(&sth, NULL, sig_main, NULL);
-    pthread_create(&rth, NULL, recv_main, NULL);
-    if (send_req(REQ_HELLO, NULL, 0, 0, 0, 0, 0) < 0 || !drain(3000)) {
-        fprintf(stderr, "draw_%s: 서버가 응답하지 않는다\n", tp_name());
+    D.base_id = ((uint64_t)getpid() << 32) | 1;
+    atomic_store(&D.next_id, D.base_id);
+    if (hello() < 0) {
+        fprintf(stderr, "draw_%s: HELLO 실패: %s\n", IPC_NAME, err_str(errno, eb, sizeof eb));
         tp_client_close();
         return 1;
     }
+    D.base_id = atomic_load(&D.next_id);
 
-    if (tty) {
-        tcgetattr(STDIN_FILENO, &saved);
-        struct termios raw = saved;
-        raw.c_lflag &= ~(tcflag_t)(ICANON | ECHO | ISIG | IEXTEN);
-        raw.c_iflag &= ~(tcflag_t)(IXON | ICRNL);
-        raw.c_cc[VMIN] = 1;
-        raw.c_cc[VTIME] = 0;
-        tcsetattr(STDIN_FILENO, TCSANOW, &raw);
-        const char *init = "\x1b[?1049h\x1b[?25l\x1b[2J\x1b[?1002h\x1b[?1006h";
-        ssize_t w = write(STDOUT_FILENO, init, strlen(init));
-        (void)w;
-        query_size();
-        zoom = 1;                                    /* 첫 화면: 그림판 가로가 화면에 들어가는 가장 작은 배율 */
-        while (zoom < 16 && cols * zoom < (int)CANVAS_W) zoom *= 2;
-        brush = zoom * 2;
-        pthread_create(&fth, NULL, refresh_main, NULL);
-        pthread_create(&ith, NULL, input_tty, NULL);
+    D.color = 0;
+    D.brush_mode = true;
+    D.brush = 3;
+    if (D.tty) {
+        if (term_setup() < 0) { perror("tcsetattr"); tp_client_close(); return 1; }
+        term_size(&D.cols, &D.rows);
+        D.scale = fit_scale();
+        D.dirty = true;
     } else {
-        pthread_create(&ith, NULL, input_cmd, NULL);
+        D.cols = 64; D.rows = 34;
+        D.scale = 16;
     }
 
-    pthread_join(ith, NULL);
-    atomic_store(&quitting, true);
-    if (tty) pthread_join(fth, NULL);
-    drain(2000);
-    if (!atomic_load(&dead) && send_req(REQ_BYE, NULL, 0, 0, 0, 0, 0) == 0) drain(2000);
-    if (tty) {
-        const char *fin = "\x1b[0m\x1b[?1002l\x1b[?1006l\x1b[?25h\x1b[?1049l";
-        ssize_t w = write(STDOUT_FILENO, fin, strlen(fin));
-        (void)w;
-        tcsetattr(STDIN_FILENO, TCSANOW, &saved);
+    pthread_t t_recv, t_sig, t_in, t_ref = 0, t_scr = 0;
+    pthread_create(&t_recv, NULL, recv_main, NULL);
+    pthread_create(&t_sig, NULL, signal_main, NULL);
+    if (D.tty) {
+        pthread_create(&t_ref, NULL, refresh_main, NULL);
+        pthread_create(&t_scr, NULL, screen_main, NULL);
+        pthread_create(&t_in, NULL, input_tty_main, NULL);
+    } else {
+        pthread_create(&t_in, NULL, input_cmd_main, NULL);
+    }
+
+    /* 끝내기: 입력 스레드가 끝나거나(q, 입력 끝) 신호 스레드가 quit 을 세운다 */
+    pthread_mutex_lock(&D.mtx);
+    while (!D.quit) pthread_cond_wait(&D.redraw, &D.mtx);
+    pthread_mutex_unlock(&D.mtx);
+    if (D.tty) {
+        pthread_join(t_ref, NULL);
+        pthread_join(t_scr, NULL);
+        term_restore();
+        /* 입력 스레드는 키 하나를 더 기다리며 read 에 막혀 있을 수 있다. 분리해 두고 프로세스 종료로 정리한다 */
+        pthread_detach(t_in);
+    } else {
+        pthread_join(t_in, NULL);
+    }
+
+    /* 띄운 요청의 응답을 기다린 뒤 마지막 STATS 를 보내고, 그 응답을 받으면 수신 스레드가 끝난다 */
+    pthread_mutex_lock(&D.mtx);
+    struct timespec dl;
+    clock_gettime(CLOCK_REALTIME, &dl);
+    dl.tv_sec += 3;
+    while (D.outstanding > 0 && !D.server_gone)
+        if (pthread_cond_timedwait(&D.idle, &D.mtx, &dl) == ETIMEDOUT) break;
+    bool gone = D.server_gone;
+    pthread_mutex_unlock(&D.mtx);
+    /* 마지막 STATS 를 보내지 못하면(서버가 끝남) 수신 스레드는 ECONNRESET 으로 끝난다 */
+    if (gone || send_req(REQ_STATS, NULL, 0, NULL, true) < 0) {
+        pthread_mutex_lock(&D.mtx);
+        gone = D.server_gone;
+        pthread_mutex_unlock(&D.mtx);
+    }
+    pthread_join(t_recv, NULL);
+    if (!gone) {
+        msg_hdr_t h;
+        memset(&h, 0, sizeof h);
+        h.type = REQ_BYE;
+        h.client_id = D.id;
+        h.req_id = atomic_fetch_add(&D.next_id, 1);
+        tp_send_req(&h, NULL);
     }
     tp_client_close();
-    atomic_store(&dead, true);
-    pthread_kill(sth, SIGUSR1);
-    pthread_join(sth, NULL);
-    /* 수신 스레드는 BYE 응답이나 닫힌 채널에서 끝난다 */
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    ts.tv_sec += 2;
-    if (pthread_timedjoin_np(rth, NULL, &ts) != 0) pthread_detach(rth);
-    return 0;
+    pthread_kill(t_sig, SIGUSR1);
+    pthread_join(t_sig, NULL);
+
+    if (D.tty)
+        printf("draw_%s: #%u 끝. 내가 그린 DRAW %llu개, 오류 %llu개%s\n", IPC_NAME, D.id,
+               (unsigned long long)D.my_draw, (unsigned long long)D.my_err, gone ? " (서버가 먼저 끝났다)" : "");
+    free(D.rbuf);
+    free(D.view);
+    free(M.bits);
+    return gone && D.tty ? 1 : 0;
 }

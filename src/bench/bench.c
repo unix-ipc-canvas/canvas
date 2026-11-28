@@ -52,7 +52,7 @@
 #define SIG_READY    (SIGRTMIN)             /* 클라이언트·서버 → 조정: 준비됨 (값 = 보낸 쪽 번호) */
 #define SIG_GO       (SIGRTMIN + 1)         /* 조정 → 클라이언트: 측정 시작 */
 #define SIG_MARK     SIGUSR1                /* 조정 → 서버: 측정 시작, 자원 사용량 기록 */
-#define SRV_TAG      (-1)                   /* 서버가 보낸 SIG_READY 의 값. 클라이언트 번호(0 .. MAX_CLIENTS-1)와 겹치지 않는다 */
+#define SRV_TAG      1000                   /* 서버가 보낸 SIG_READY 의 값 */
 
 #define CONNECT_SEC  10                     /* 서버가 뜰 때까지 클라이언트가 기다리는 시간 */
 #define RUN_SEC      180                    /* 실행 한 번의 제한 시간. 넘으면 실패로 끝낸다 */
@@ -804,19 +804,6 @@ static int run_driver(const cfg_t *cfg)
     bool *ready = calloc(cfg->clients + 1, sizeof *ready);
     if (!ch || !ready) { fprintf(stderr, "bench: 메모리 부족\n"); return 1; }
     fflush(NULL);
-
-    /*
-     * 서버 자식이 물려받을 전송 계층 한도. 1단계 메시지 크기(머리 + MAX_PAYLOAD)는 그대로이고 클라이언트 수만 알린다.
-     * 1단계 측정 때(2df6b9c)는 이 호출이 없었고 shm 응답 링이 늘 16개였다. 링 수만 다르고 링 크기와 송수신은 같다.
-     */
-    if (tp_set_limits(cfg->clients < 16 ? 16 : cfg->clients, sizeof(msg_hdr_t) + MAX_PAYLOAD,
-                      sizeof(msg_hdr_t) + MAX_PAYLOAD) < 0) {
-        fprintf(stderr, "bench: tp_set_limits: 클라이언트 수 %u\n", cfg->clients);
-        remove_dir(dir, cfg->clients);
-        free(ch);
-        free(ready);
-        return 1;
-    }
 
     /* 익명 pipe 버전은 여기서 채널을 만들어 자식에게 물려준다. 다른 버전은 아무것도 하지 않는다 */
     if (tp_prefork() < 0) {
