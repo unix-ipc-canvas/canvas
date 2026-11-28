@@ -4,8 +4,7 @@
  * 채널 (docs/design/README.md#채널)
  *   요청 채널  /tmp/osproject_<팀>_req          모든 클라이언트 → 서버 (N:1)
  *   응답 채널  /tmp/osproject_<팀>_resp_<id>    서버 → 클라이언트 id (클라이언트마다 1개)
- *   잠금 파일  /tmp/osproject_<팀>_req.lock     PIPE_BUF 를 넘는 요청을 보낼 때만 쓰는 송신 잠금(fcntl),
- *                                                서버·클라이언트가 FIFO 를 만들고 여는 시작 구간을 묶는 시작 잠금(flock)
+ *   잠금 파일  /tmp/osproject_<팀>_req.lock     PIPE_BUF 를 넘는 요청을 보낼 때만 쓰는 송신 잠금
  *
  * 메시지 하나 = msg_hdr_t + payload_len 바이트. 받는 쪽은 머리를 먼저 읽고 payload 를 끝까지 읽는다.
  *
@@ -14,26 +13,17 @@
  *   - 요청이 PIPE_BUF 를 넘으면(1단계 벤치마크의 큰 메시지) 잠금 파일에 fcntl 쓰기 잠금을 걸고 보낸다.
  *   - 응답은 클라이언트별 mutex 를 잡고 보낸다. 큰 응답이 여러 번의 write 로 나뉘어도 섞이지 않는다.
  *
- * 설계 개선 (서버 환경 변수 OSP_PIPE_RBUF=1, 기본값은 처음 설계)
- *   받기 버퍼: 처음 설계는 메시지마다 머리와 본문을 따로 read 한다(메시지 하나에 read 2번). 켜면 서버 수신 스레드와
- *   클라이언트 수신 스레드가 FIFO 에 쌓인 바이트를 한 번에 읽어(최대 RBUF_CAP) 사용자 버퍼에서 메시지를 꺼낸다.
- *   서버가 잠금 파일에 설정을 적고 클라이언트가 읽어 따른다(transport_mq.c 와 같은 방식).
- * 원인 확인 실험용 (서버 환경 변수 OSP_PIPE_RESP_SZ=<바이트>)
- *   응답 FIFO 를 F_SETPIPE_SZ 로 그 크기로 키운다. 처음 설계의 응답 FIFO 는 기본 64KB(65,536B)라 가장 큰 응답
- *   (SNAPSHOT 65,592B)이 56B 넘치고, 그러면 워커가 FIFO 에서 잠들어 클라이언트가 비워 줄 때까지 기다린다.
- *   사용자별 파이프 버퍼 한도(pipe-user-pages-soft, 기본 64MB)를 넘으면 커널이 거부하므로 설계 개선으로는 쓰지 않는다
- *   (클라이언트 1024개면 처음 설계도 이 한도를 다 써서 마지막 150개쯤의 FIFO 가 8KB 로 만들어진다).
- * 설계 개선: 워커가 응답 FIFO 에서 클라이언트를 기다리지 않게 한다. 두 부분이고 서버 환경 변수로 따로 켠다.
- *   OSP_PIPE_GROW=1  응답 FIFO 키우기: 큰 응답(32KB 초과)을 보낼 때 그 클라이언트의 FIFO 를 128KB 로 키운다
- *                    (클라이언트당 160KB 이하, 요구사항 N-5). 사용자별 한도를 새 클라이언트의 FIFO 몫으로 남기려고
- *                    붙어 있는 클라이언트가 한도의 3/4 ÷ 128KB(기본 384개) 이하이고 0.1초 동안 새로 붙지 않았을 때만
- *                    키우고, 그보다 많이 붙으면 키운 FIFO 를 그 클라이언트에게 다음에 보낼 때 64KB 로 되돌린다.
- *   OSP_PIPE_ASYNC=1 송신 스레드: 워커는 응답 FIFO 에 막히지 않게(O_NONBLOCK) 쓰고, 자리가 없어 못 쓴 나머지는
- *                    클라이언트별 자리에 옮겨 두고 바로 다음 요청으로 간다. 송신 스레드가 epoll 로 FIFO 에 자리가
- *                    나기를 기다렸다가 나머지를 쓴다. 나머지가 있는 동안 온 응답은 순서를 지키려고 그 뒤에 붙인다.
- *                    FIFO 와 나머지를 합쳐 클라이언트당 160KB(N-5)를 넘을 때는 처음 설계처럼 워커가 기다린다.
+ * 버퍼 크기 (설계 개선 실험, docs/design/README.md#실행-옵션)
+ *   환경 변수 OSP_PIPE_SZ(바이트)를 주면 서버가 요청 FIFO 와 응답 FIFO 의 버퍼를 그 크기로 바꾼다(F_SETPIPE_SZ).
+ *   주지 않으면 커널 기본값(64KB)이다. 버퍼가 차면 쓰는 쪽이 잠들고 읽는 쪽이 비우면 깨어나므로,
+ *   버퍼보다 큰 응답은 버퍼 하나를 넘길 때마다 양쪽이 한 번씩 잠든다(1단계 측정).
+ *
+ * 송신 잠금 기록 (원인 확인 실험, docs/measurement/stage1.md 의 pipe 의 긴 꼬리)
+ *   클라이언트 환경 변수 OSP_PIPE_LOCKLOG=<접두어> 를 주면 PIPE_BUF 를 넘는 요청마다 잠금을 기다리기 시작한 시각,
+ *   같은 프로세스의 mutex 를 얻은 시각, fcntl 잠금을 얻은 시각(CLOCK_MONOTONIC ns)을 메모리에 모아 두었다가
+ *   tp_client_close 에서 <접두어>.<id>.<pid> 파일에 한 줄씩 쓴다. 주지 않으면 시각을 재지 않는다.
  */
-#define _GNU_SOURCE             /* F_GETPIPE_SZ */
+#define _GNU_SOURCE             /* F_SETPIPE_SZ */
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -45,31 +35,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/epoll.h>
-#include <sys/eventfd.h>
-#include <sys/file.h>
-#include <sys/mman.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/uio.h>
-#include <time.h>
 #include <unistd.h>
 #include <limits.h>
-#include <sys/resource.h>
 
 #include "transport.h"
 
 #define PATH_LEN 64
 #define WAKE_TYPE 0u          /* tp_server_wake 가 보내는 머리의 type. 실제 메시지는 1 이상이다 */
 #define DRAIN_BUF 4096
-#define CONF_OFF  ((off_t)4096)  /* 잠금 파일에서 설정(conf_t)을 적는 자리 */
-#define RBUF_CAP  65536          /* 받기 버퍼 크기. 요청(40B 이하)이면 1,600개 남짓이 한 번에 들어온다 */
-
-/* 서버가 잠금 파일에 적고 클라이언트가 읽는 설정 */
-typedef struct {
-    uint32_t rbuf;           /* 1 이면 받기 버퍼를 쓴다 */
-    uint32_t reserved;
-} conf_t;
 
 /* ---- 경로 ---- */
 
@@ -172,29 +149,6 @@ static int make_fifo(const char *path)
 }
 
 /*
- * 시작 잠금. make_fifo 의 "읽는 쪽이 없으면 남은 파일" 판정은 만든 쪽이 읽기 끝을 열기 전까지 틀릴 수 있다.
- * 같은 이름을 쓰는 두 프로세스가 같은 순간에 뜨면 한쪽이 다른 쪽이 막 만든 FIFO 를 지워
- * 둘 다 뜨거나(서버 둘이 요청 FIFO 하나를 나눠 읽는다) 둘 다 실패한다.
- * 판정 → 지우고 다시 만들기 → 읽기 끝 열기를 잠금 파일의 flock 으로 묶어 한 번에 하나만 하게 한다.
- * 읽기 끝을 연 뒤에는 읽는 쪽이 있으므로 뒤에 오는 쪽은 EADDRINUSE 로 판정한다.
- * DECISION: 송신 잠금(fcntl 레코드 잠금)과 같은 파일이지만 Linux 의 flock 과 fcntl 잠금은 서로 독립이라
- * (로컬 파일시스템) 시작 잠금이 큰 요청의 송신을 막지 않는다. 프로세스가 죽으면 커널이 flock 을 풀어 준다.
- */
-static int start_lock(int fd)
-{
-    while (flock(fd, LOCK_EX) < 0)
-        if (errno != EINTR) return -1;
-    return 0;
-}
-
-static void start_unlock(int fd)
-{
-    int e = errno;
-    flock(fd, LOCK_UN);
-    errno = e;
-}
-
-/*
  * 끊긴 상대에게 쓰면 SIGPIPE 로 프로세스가 죽는다. 무시하고 write 의 EPIPE 로 처리한다.
  * DECISION: 프로세스 전체의 SIGPIPE 를 무시한다. 서버·클라이언트·벤치마크 모두 이 동작을 원한다.
  */
@@ -210,9 +164,52 @@ static void ignore_sigpipe(void)
 /* PIPE_BUF 를 넘는 요청에 거는 송신 잠금. 프로세스 사이는 fcntl, 같은 프로세스의 스레드 사이는 mutex */
 static pthread_mutex_t big_mtx = PTHREAD_MUTEX_INITIALIZER;
 
+/* 송신 잠금 기록. lw_rec 은 big_mtx 를 쥐고 쓴다 */
+typedef struct { uint64_t start, mtx, got; } lockwait_t;
+static lockwait_t *lw_rec;
+static size_t lw_n, lw_cap;
+static const char *lw_prefix;
+
+static uint64_t mono_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static void lockwait_open(void)
+{
+    const char *p = getenv("OSP_PIPE_LOCKLOG");
+    if (!p || !*p) return;
+    lw_cap = 1u << 20;
+    lw_rec = malloc(sizeof *lw_rec * lw_cap);
+    lw_n = 0;
+    lw_prefix = lw_rec ? p : NULL;
+}
+
+static void lockwait_close(uint32_t id)
+{
+    if (!lw_rec) return;
+    char path[512];
+    snprintf(path, sizeof path, "%s.%u.%ld", lw_prefix, id, (long)getpid());
+    FILE *f = fopen(path, "w");
+    if (f) {
+        fprintf(f, "# id %u pid %ld: start_ns mtx_ns got_ns (CLOCK_MONOTONIC)\n", id, (long)getpid());
+        for (size_t i = 0; i < lw_n; i++)
+            fprintf(f, "%llu %llu %llu\n", (unsigned long long)lw_rec[i].start,
+                    (unsigned long long)lw_rec[i].mtx, (unsigned long long)lw_rec[i].got);
+        fclose(f);
+    }
+    free(lw_rec);
+    lw_rec = NULL;
+    lw_n = lw_cap = 0;
+}
+
 static int big_lock(int lock_fd)
 {
+    uint64_t t0 = lw_rec ? mono_ns() : 0;
     pthread_mutex_lock(&big_mtx);
+    uint64_t t1 = lw_rec ? mono_ns() : 0;
     struct flock fl = { .l_type = F_WRLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
     while (fcntl(lock_fd, F_SETLKW, &fl) < 0) {
         if (errno == EINTR) continue;
@@ -221,6 +218,7 @@ static int big_lock(int lock_fd)
         errno = e;
         return -1;
     }
+    if (lw_rec && lw_n < lw_cap) lw_rec[lw_n++] = (lockwait_t){ t0, t1, mono_ns() };
     return 0;
 }
 
@@ -275,80 +273,6 @@ static ssize_t recv_msg(int fd, msg_hdr_t *hdr, void *payload, size_t cap)
     return (ssize_t)hdr->payload_len;
 }
 
-/*
- * 받기 버퍼 (설계 개선, OSP_PIPE_RBUF=1).
- * FIFO 에 쌓인 바이트를 read 한 번으로 최대 RBUF_CAP 까지 가져와 버퍼에서 메시지를 꺼낸다. 요청이 몰려 있으면
- * read 한 번에 요청 수백 개가 들어와, 메시지마다 read 2번(머리, 본문)이던 시스템 콜이 메시지 수보다 훨씬 적어진다.
- * 버퍼에 다 들어오지 않은 큰 본문(64KB SNAPSHOT 응답)은 버퍼에 있는 앞부분만 복사하고 나머지는 받는 쪽 버퍼로
- * 바로 읽는다. 그래서 큰 메시지의 복사 횟수는 처음 설계와 같다.
- * DECISION: 버퍼는 수신 스레드 하나만 쓴다(tp_recv_req·tp_recv_resp 는 스레드 하나만 부른다는 transport.h 의 약속).
- *   그래서 락이 없다. 메모리는 정적 배열이라 측정 구간에 malloc 이 없다(N-7).
- */
-typedef struct {
-    char  *mem;
-    size_t off, len;         /* 아직 꺼내지 않은 바이트 = mem[off, off + len) */
-} rbuf_t;
-
-static char srv_rb_mem[RBUF_CAP], cli_rb_mem[RBUF_CAP];
-static rbuf_t srv_rb = { srv_rb_mem, 0, 0 }, cli_rb = { cli_rb_mem, 0, 0 };
-static bool srv_rbuf_on, cli_rbuf_on;
-
-static void rb_used(rbuf_t *b, size_t n)
-{
-    b->off += n;
-    b->len -= n;
-    if (b->len == 0) b->off = 0;
-}
-
-/* 버퍼에 적어도 need 바이트(need <= RBUF_CAP)가 모일 때까지 읽는다. read 는 FIFO 에 있는 만큼만 돌려준다 */
-static int rb_fill(int fd, rbuf_t *b, size_t need)
-{
-    if (b->len >= need) return 0;
-    if (b->off + need > RBUF_CAP) {             /* 뒤쪽 자리가 모자라면 남은 바이트를 앞으로 옮긴다 */
-        memmove(b->mem, b->mem + b->off, b->len);
-        b->off = 0;
-    }
-    while (b->len < need) {
-        ssize_t r = read(fd, b->mem + b->off + b->len, RBUF_CAP - b->off - b->len);
-        if (r > 0) { b->len += (size_t)r; continue; }
-        if (r == 0) { errno = ECONNRESET; return -1; }
-        if (errno == EINTR) continue;
-        return -1;
-    }
-    return 0;
-}
-
-/* 본문 n 바이트를 dst 로 꺼낸다(dst 가 NULL 이면 버린다). 버퍼에 없는 나머지가 크면 버퍼를 거치지 않고 바로 읽는다 */
-static int rb_take(int fd, rbuf_t *b, char *dst, size_t n)
-{
-    size_t k = b->len < n ? b->len : n;
-    if (dst) memcpy(dst, b->mem + b->off, k);
-    rb_used(b, k);
-    n -= k;
-    if (n == 0) return 0;
-    if (!dst) return drain(fd, n);
-    if (n >= RBUF_CAP / 4) return read_full(fd, dst + k, n);
-    if (rb_fill(fd, b, n) < 0) return -1;       /* 작은 나머지는 뒤따르는 메시지와 함께 읽히게 버퍼로 */
-    memcpy(dst + k, b->mem + b->off, n);
-    rb_used(b, n);
-    return 0;
-}
-
-/* recv_msg 의 받기 버퍼판. 결과와 errno 는 recv_msg 와 같다 */
-static ssize_t recv_msg_rb(int fd, rbuf_t *b, msg_hdr_t *hdr, void *payload, size_t cap)
-{
-    if (rb_fill(fd, b, sizeof *hdr) < 0) return -1;
-    memcpy(hdr, b->mem + b->off, sizeof *hdr);
-    rb_used(b, sizeof *hdr);
-    if (hdr->payload_len > cap) {
-        if (rb_take(fd, b, NULL, hdr->payload_len) < 0) return -1;
-        errno = EMSGSIZE;
-        return -1;
-    }
-    if (hdr->payload_len && rb_take(fd, b, payload, hdr->payload_len) < 0) return -1;
-    return (ssize_t)hdr->payload_len;
-}
-
 const char *tp_name(void) { return "pipe"; }
 
 /* fork 로 함께 띄울 때의 준비. FIFO 는 경로 이름으로 만나므로 할 일이 없다 */
@@ -366,282 +290,33 @@ static int srv_resp_fd[MAX_CLIENTS];             /* 응답 FIFO 쓰기 끝. 처�
 static pthread_mutex_t srv_resp_mtx[MAX_CLIENTS];
 static atomic_bool srv_stopping;
 static int srv_opened;
-static uint32_t lim_clients = 16;                /* tp_set_limits. 부르지 않으면 1단계 값 */
-static int srv_resp_sz;                          /* 응답 FIFO 를 키울 크기. 0 이면 그대로 (원인 확인 실험) */
-
-/* 설계 개선 (OSP_PIPE_GROW=1): 응답 FIFO 키우기 */
-#define GROW_SZ      131072                      /* 가장 큰 응답(65,592B)이 통째로 들어가는 2의 거듭제곱 */
-#define GROW_MIN     32768u                      /* 이보다 큰 응답을 보낼 때만 키운다 (SNAPSHOT) */
-#define GROW_HOLD_NS 100000000ll                 /* 접속이 0.1초 동안 늘지 않았을 때만 키운다 (몰려 붙는 동안은 아니다) */
-static bool srv_grow;
-static int srv_grow_max;                         /* 붙어 있는 클라이언트가 이만큼 이하일 때만 키운다 */
-static atomic_int srv_nopen;                     /* 서버가 연 응답 FIFO 수 = 붙어 있는 클라이언트 수 */
-static _Atomic long long srv_open_ns;            /* 마지막으로 응답 FIFO 를 연 시각 (CLOCK_MONOTONIC) */
-static bool srv_grown[MAX_CLIENTS];              /* srv_resp_mtx[id] 로 지킨다 */
+static int srv_pipe_sz;                          /* OSP_PIPE_SZ. 0 이면 커널 기본값 그대로 */
 
 /*
- * 설계 개선 (OSP_PIPE_ASYNC=1): 워커가 다 못 쓴 응답의 나머지.
- * 클라이언트마다 PEND_CAP 바이트 자리를 서버를 처음 열 때 mmap 으로 한 번 잡는다(측정 중 malloc 없음, 쓴 쪽만 RSS).
- * 실제로 쓰는 한도는 160KB − 응답 FIFO 크기다(pend_cap_locked): 기본 64KB FIFO 면 96KB(가장 큰 응답 65,592B 가
- * 들어간다), 키운 128KB FIFO 면 32KB. FIFO 와 합쳐 클라이언트당 160KB 를 넘지 않는다(요구사항 N-5).
- * 모든 칸은 srv_resp_mtx[id] 로 지킨다.
+ * OSP_PIPE_SZ 를 읽는다. 없거나 비어 있으면 0. 숫자가 아니거나 4096 ~ 1GB 밖이면 -1, errno = EINVAL.
+ * DECISION: 서버만 읽는다. FIFO 버퍼는 FIFO 하나에 하나라 어느 쪽에서 바꿔도 같고,
+ *   서버가 정하면 실험마다 서버 한 곳의 환경만 바꾸면 된다(shm 의 OSP_SHM_* 와 같은 방식).
  */
-#define PEND_CAP  98304u                         /* 나머지 자리의 최대 (기본 64KB FIFO 와 합쳐 160KB) */
-#define CLIENT_BUF_MAX 163840u                    /* 클라이언트당 버퍼 한도 160KB (요구사항 N-5): FIFO + 나머지 */
-#define EV_WAKE   UINT32_MAX                     /* epoll 의 data: 송신 스레드 깨우기(eventfd) */
-typedef struct {
-    uint32_t off, len;           /* 아직 못 쓴 바이트 = pend_buf(id)[off, off + len) */
-    uint32_t gen;                /* 응답 FIFO 를 닫을 때마다 1 증가. 자리를 기다리던 워커가 세션이 바뀐 것을 안다 */
-    bool armed;                  /* 송신 스레드의 epoll 에 EPOLLOUT(한 번)으로 걸려 있다 */
-    bool reg;                    /* 지금 fd 가 epoll 에 등록돼 있다 */
-} pend_t;
-static bool srv_async;
-static char *srv_pend_mem;                       /* MAX_CLIENTS × PEND_CAP. 프로세스가 끝날 때까지 둔다 */
-static pend_t srv_pend[MAX_CLIENTS];
-static pthread_cond_t srv_pend_cv[MAX_CLIENTS];  /* 나머지가 줄거나 FIFO 가 닫히면 깨운다 */
-static pthread_once_t srv_pend_once = PTHREAD_ONCE_INIT;
-static atomic_int srv_pend_n;                    /* 나머지가 남은 클라이언트 수 (닫기 전에 비울 때 본다) */
-static int srv_ep = -1, srv_evfd = -1;
-static pthread_t srv_sender;
-static bool srv_sender_on;
-static atomic_bool srv_sender_stop;
-
-/*
- * 클라이언트 수만 쓴다. 서버는 응답 FIFO 를 클라이언트마다 하나씩 열어 두므로, 열린 파일 한도(터미널 기본 soft 1024)가
- * 클라이언트 수보다 작으면 1000개쯤에서 EMFILE 이 난다. tp_server_open 이 soft 한도를 hard 한도 안에서 올린다.
- * 메시지 크기는 FIFO 가 바이트 스트림이라 버퍼 크기와 관계없다.
- */
-int tp_set_limits(uint32_t max_clients, size_t max_req, size_t max_resp)
+static int pipe_sz_from_env(void)
 {
-    if (max_clients < 1 || max_clients > MAX_CLIENTS || max_req < sizeof(msg_hdr_t) || max_resp < sizeof(msg_hdr_t)) {
-        errno = EINVAL;
-        return -1;
-    }
-    lim_clients = max_clients;
-    (void)max_resp;
-    return 0;
-}
-
-/* 원인 확인 실험: 응답 FIFO 를 키울 크기 (OSP_PIPE_RESP_SZ). 없으면 0 = 그대로 */
-static int pick_resp_size(void)
-{
-    const char *fixed = getenv("OSP_PIPE_RESP_SZ");
-    return fixed && atoi(fixed) > 0 ? atoi(fixed) : 0;
-}
-
-static long long mono_ns(void)
-{
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (long long)t.tv_sec * 1000000000ll + t.tv_nsec;
-}
-
-static long read_proc_long(const char *path)
-{
-    long v = -1;
-    FILE *f = fopen(path, "r");
-    if (f) {
-        if (fscanf(f, "%ld", &v) != 1) v = -1;
-        fclose(f);
-    }
-    return v;
-}
-
-/* 설계 개선(OSP_PIPE_GROW=1)을 켤 때: 키워도 되는 클라이언트 수 = 사용자별 한도의 3/4 ÷ 128KB. 못 키우면 0 */
-static int grow_limit(void)
-{
-    long page = sysconf(_SC_PAGESIZE);
-    long soft = read_proc_long("/proc/sys/fs/pipe-user-pages-soft");    /* 쪽 수. 0 = 한도 없음 */
-    long maxsz = read_proc_long("/proc/sys/fs/pipe-max-size");
-    if (page <= 0 || soft < 0 || maxsz < GROW_SZ) return 0;
-    if (soft == 0) return (int)MAX_CLIENTS;
-    long n = soft / 4 * 3 / (GROW_SZ / page);
-    return n > (long)MAX_CLIENTS ? (int)MAX_CLIENTS : (int)n;
+    const char *s = getenv("OSP_PIPE_SZ");
+    if (!s || !*s) return 0;
+    char *end;
+    errno = 0;
+    unsigned long v = strtoul(s, &end, 10);
+    if (errno || *end || v < 4096 || v > (1ul << 30)) { errno = EINVAL; return -1; }
+    return (int)v;
 }
 
 /*
- * 보내기 직전에 응답 FIFO 크기를 맞춘다(OSP_PIPE_GROW=1). srv_resp_mtx[id] 를 잡고 부른다.
- * 큰 응답이고 붙은 클라이언트가 적고 접속이 잠잠하면 128KB 로 키운다. 커널이 한도로 거부하면(EPERM) 그대로 쓴다.
- * 키운 뒤에 클라이언트가 많아지면 64KB 로 되돌린다(FIFO 에 64KB 넘게 차 있으면 EBUSY, 다음에 다시 해 본다).
+ * fd 가 가리키는 FIFO 의 버퍼를 srv_pipe_sz 로 바꾼다. 0 이면 아무것도 하지 않는다.
+ * 커널이 쪽 수를 2의 거듭제곱으로 올려 잡는다. 관리자가 아니면 /proc/sys/fs/pipe-max-size(기본 1MB)가 한도이고,
+ * 넘거나 사용자별 한도(pipe-user-pages-soft)에 걸리면 EPERM 이다.
  */
-static void fit_resp_locked(uint32_t id, size_t total)
+static int apply_pipe_sz(int fd)
 {
-    int fd = srv_resp_fd[id];
-    int n = atomic_load(&srv_nopen);
-    if (srv_grown[id]) {
-        if (n > srv_grow_max && fcntl(fd, F_SETPIPE_SZ, 65536) >= 0) srv_grown[id] = false;
-        return;
-    }
-    if (total <= GROW_MIN || n > srv_grow_max || mono_ns() - atomic_load(&srv_open_ns) < GROW_HOLD_NS) return;
-    if (fcntl(fd, F_SETPIPE_SZ, GROW_SZ) >= 0) srv_grown[id] = true;
-}
-
-/* ---- 설계 개선: 송신 스레드 (OSP_PIPE_ASYNC=1) ---- */
-
-static char *pend_buf(uint32_t id) { return srv_pend_mem + (size_t)id * PEND_CAP; }
-
-static void pend_init_once(void)
-{
-    pthread_condattr_t a;
-    pthread_condattr_init(&a);
-    pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
-    for (uint32_t i = 0; i < MAX_CLIENTS; i++) pthread_cond_init(&srv_pend_cv[i], &a);
-    pthread_condattr_destroy(&a);
-}
-
-/* id 의 응답 FIFO 에 자리가 나면 송신 스레드가 깨게 건다(EPOLLOUT, 한 번). srv_resp_mtx[id] 를 잡고 부른다 */
-static void pend_arm(uint32_t id)
-{
-    pend_t *p = &srv_pend[id];
-    if (p->armed || srv_resp_fd[id] < 0) return;
-    struct epoll_event ev = { .events = EPOLLOUT | EPOLLONESHOT, .data.u32 = id };
-    if (epoll_ctl(srv_ep, p->reg ? EPOLL_CTL_MOD : EPOLL_CTL_ADD, srv_resp_fd[id], &ev) == 0) {
-        p->reg = true;
-        p->armed = true;
-    }
-}
-
-/* 나머지를 버리고 epoll 에서 뺀다. FIFO 를 닫기 전에 부른다. 자리를 기다리던 워커를 깨운다 */
-static void pend_clear_locked(uint32_t id)
-{
-    pend_t *p = &srv_pend[id];
-    if (p->reg && srv_resp_fd[id] >= 0) epoll_ctl(srv_ep, EPOLL_CTL_DEL, srv_resp_fd[id], NULL);
-    if (p->len > 0) atomic_fetch_sub(&srv_pend_n, 1);
-    p->off = p->len = 0;
-    p->reg = p->armed = false;
-    p->gen++;
-    pthread_cond_broadcast(&srv_pend_cv[id]);
-}
-
-static size_t pend_cap_locked(uint32_t id);
-
-/* 메시지(머리 + payload)의 skip 바이트 뒤를 나머지 끝에 붙인다. 자리는 부르는 쪽이 확인했다 */
-static void pend_put(uint32_t id, const msg_hdr_t *hdr, const void *payload, size_t skip)
-{
-    pend_t *p = &srv_pend[id];
-    char *b = pend_buf(id);
-    size_t hl = sizeof *hdr, total = hl + hdr->payload_len, add = total - skip;
-    if (p->off + p->len + add > PEND_CAP) {                 /* 뒤쪽 자리가 모자라면 앞으로 당긴다 */
-        memmove(b, b + p->off, p->len);
-        p->off = 0;
-    }
-    char *dst = b + p->off + p->len;
-    if (skip < hl) {
-        memcpy(dst, (const char *)hdr + skip, hl - skip);
-        dst += hl - skip;
-        skip = hl;
-    }
-    memcpy(dst, (const char *)payload + (skip - hl), total - skip);
-    if (p->len == 0) atomic_fetch_add(&srv_pend_n, 1);
-    p->len += (uint32_t)add;
-#ifdef PEND_CHECK
-    if (p->len > pend_cap_locked(id)) { fprintf(stderr, "PEND_CHECK: id %u len %u cap %zu\n", id, p->len, pend_cap_locked(id)); abort(); }
-#endif
-}
-
-static void drop_resp_locked(uint32_t id);
-
-/* 송신 스레드: FIFO 에 자리가 난 클라이언트의 나머지를 쓸 수 있는 만큼 쓴다 */
-static void *sender_main(void *arg)
-{
-    (void)arg;
-    struct epoll_event ev[64];
-    while (!atomic_load(&srv_sender_stop)) {
-        int n = epoll_wait(srv_ep, ev, 64, -1);
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            break;
-        }
-        for (int i = 0; i < n; i++) {
-            uint32_t id = ev[i].data.u32;
-            if (id == EV_WAKE) {
-                uint64_t x;
-                if (read(srv_evfd, &x, sizeof x) < 0) { /* 이미 비었다 */ }
-                continue;
-            }
-            pthread_mutex_lock(&srv_resp_mtx[id]);
-            pend_t *p = &srv_pend[id];
-            p->armed = false;
-            ssize_t w = 0;
-            while (p->len > 0 && srv_resp_fd[id] >= 0) {
-                w = write(srv_resp_fd[id], pend_buf(id) + p->off, p->len);
-                if (w < 0) {
-                    if (errno == EINTR) continue;
-                    break;
-                }
-                p->off += (uint32_t)w;
-                p->len -= (uint32_t)w;
-                if (p->len == 0) {
-                    p->off = 0;
-                    atomic_fetch_sub(&srv_pend_n, 1);
-                }
-                pthread_cond_broadcast(&srv_pend_cv[id]);
-            }
-            if (w < 0 && errno != EAGAIN) drop_resp_locked(id);  /* EPIPE: 클라이언트가 끝났다. 나머지는 버린다 */
-            else if (p->len > 0) pend_arm(id);
-            pthread_mutex_unlock(&srv_resp_mtx[id]);
-        }
-    }
-    return NULL;
-}
-
-/* 서버를 열 때: 나머지 자리, epoll, 깨우기 eventfd, 송신 스레드 */
-static int async_start(void)
-{
-    pthread_once(&srv_pend_once, pend_init_once);
-    if (!srv_pend_mem) {
-        void *m = mmap(NULL, (size_t)MAX_CLIENTS * PEND_CAP, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-        if (m == MAP_FAILED) return -1;
-        srv_pend_mem = m;
-    }
-    memset(srv_pend, 0, sizeof srv_pend);
-    atomic_store(&srv_pend_n, 0);
-    atomic_store(&srv_sender_stop, false);
-    srv_ep = epoll_create1(EPOLL_CLOEXEC);
-    srv_evfd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    struct epoll_event ev = { .events = EPOLLIN, .data.u32 = EV_WAKE };
-    if (srv_ep < 0 || srv_evfd < 0 || epoll_ctl(srv_ep, EPOLL_CTL_ADD, srv_evfd, &ev) < 0) goto fail;
-    /* 신호는 응용이 정한 스레드가 받는다. 송신 스레드는 모두 막고 시작한다 (transport_mq.c 의 감시 스레드와 같다) */
-    sigset_t all, old;
-    sigfillset(&all);
-    pthread_sigmask(SIG_BLOCK, &all, &old);
-    int rc = pthread_create(&srv_sender, NULL, sender_main, NULL);
-    pthread_sigmask(SIG_SETMASK, &old, NULL);
-    if (rc != 0) { errno = rc; goto fail; }
-    srv_sender_on = true;
-    return 0;
-fail:;
-    int e = errno;
-    if (srv_ep >= 0) { close(srv_ep); srv_ep = -1; }
-    if (srv_evfd >= 0) { close(srv_evfd); srv_evfd = -1; }
-    errno = e;
-    return -1;
-}
-
-/* 서버를 닫을 때: 남은 나머지를 잠깐(최대 0.5초) 비우게 두고 송신 스레드를 끝낸다 */
-static void async_stop(void)
-{
-    if (!srv_sender_on) return;
-    for (int i = 0; i < 500 && atomic_load(&srv_pend_n) > 0; i++) {
-        struct timespec ms = { 0, 1000000 };
-        nanosleep(&ms, NULL);
-    }
-    atomic_store(&srv_sender_stop, true);
-    uint64_t one = 1;
-    if (write(srv_evfd, &one, sizeof one) < 0) { /* 카운터가 이미 차 있다 = 이미 깨어 있다 */ }
-    pthread_join(srv_sender, NULL);
-    srv_sender_on = false;
-}
-
-/* 열린 파일 한도를 클라이언트 수 + 여유 64개 이상으로 올린다. hard 한도가 모자라면 그대로 두고 0 (열 때 EMFILE 로 알게 된다) */
-static void raise_nofile(void)
-{
-    struct rlimit rl;
-    rlim_t need = (rlim_t)lim_clients + 64;
-    if (getrlimit(RLIMIT_NOFILE, &rl) < 0 || rl.rlim_cur >= need) return;
-    rl.rlim_cur = rl.rlim_max == RLIM_INFINITY || rl.rlim_max >= need ? need : rl.rlim_max;
-    setrlimit(RLIMIT_NOFILE, &rl);
+    if (srv_pipe_sz == 0) return 0;
+    return fcntl(fd, F_SETPIPE_SZ, srv_pipe_sz) < 0 ? -1 : 0;
 }
 
 int tp_server_open(void)
@@ -651,27 +326,9 @@ int tp_server_open(void)
     lock_path(lp);
 
     ignore_sigpipe();
-    raise_nofile();
-
-    /* 잠금 파일을 먼저 만들고 시작 잠금을 건다. 클라이언트는 요청 FIFO 에 읽는 쪽이 생긴 뒤에야 이 파일을 연다 */
-    srv_lock_fd = open(lp, O_RDWR | O_CREAT, 0600);
-    if (srv_lock_fd < 0) return -1;
-    if (start_lock(srv_lock_fd) < 0 || make_fifo(rp) < 0) {
-        /* 서버가 이미 떠 있으면 EADDRINUSE. 그 서버의 FIFO·잠금 파일이므로 지우지 않는다. 닫으면 flock 도 풀린다 */
-        int e = errno;
-        close(srv_lock_fd);
-        srv_lock_fd = -1;
-        errno = e;
-        return -1;
-    }
-
-    /* 설계 개선 설정. 클라이언트가 읽을 수 있게 요청 FIFO 를 열기 전에 잠금 파일에 적는다 */
-    const char *rb = getenv("OSP_PIPE_RBUF");
-    conf_t conf = { .rbuf = rb && atoi(rb) == 1 };
-    srv_rbuf_on = conf.rbuf;
-    srv_rb.off = srv_rb.len = 0;
-    srv_resp_sz = pick_resp_size();
-    if (pwrite(srv_lock_fd, &conf, sizeof conf, CONF_OFF) != (ssize_t)sizeof conf) goto fail;
+    srv_pipe_sz = pipe_sz_from_env();
+    if (srv_pipe_sz < 0) { srv_pipe_sz = 0; return -1; }
+    if (make_fifo(rp) < 0) return -1;           /* 서버가 이미 떠 있으면 EADDRINUSE */
 
     /*
      * O_RDWR 로 연다. 서버 자신이 쓰는 쪽도 되므로
@@ -682,32 +339,20 @@ int tp_server_open(void)
      */
     srv_req_fd = open(rp, O_RDWR);
     if (srv_req_fd < 0) goto fail;
+    if (apply_pipe_sz(srv_req_fd) < 0) goto fail;
 
     /* 깨우기 전용 쓰기 끝. 막히지 않게 따로 연다 (O_NONBLOCK 은 열린 파일마다라 srv_req_fd 의 읽기에는 영향이 없다) */
     srv_wake_fd = open(rp, O_WRONLY | O_NONBLOCK);
     if (srv_wake_fd < 0) goto fail;
-    start_unlock(srv_lock_fd);                  /* 읽는 쪽이 생겼다. 뒤에 뜨는 서버는 EADDRINUSE 로 판정한다 */
+
+    srv_lock_fd = open(lp, O_RDWR | O_CREAT, 0600);
+    if (srv_lock_fd < 0) goto fail;
 
     for (uint32_t i = 0; i < MAX_CLIENTS; i++) {
         srv_resp_fd[i] = -1;
         pthread_mutex_init(&srv_resp_mtx[i], NULL);
     }
     atomic_store(&srv_stopping, false);
-
-    /* 설계 개선: 응답 FIFO 키우기, 송신 스레드 */
-    const char *gr = getenv("OSP_PIPE_GROW");
-    srv_grow_max = gr && atoi(gr) == 1 && srv_resp_sz == 0 ? grow_limit() : 0;
-    srv_grow = srv_grow_max > 0;
-    atomic_store(&srv_nopen, 0);
-    atomic_store(&srv_open_ns, mono_ns());
-    memset(srv_grown, 0, sizeof srv_grown);
-    const char *as = getenv("OSP_PIPE_ASYNC");
-    srv_async = as && atoi(as) == 1;
-    if (srv_async && async_start() < 0) {
-        for (uint32_t i = 0; i < MAX_CLIENTS; i++) pthread_mutex_destroy(&srv_resp_mtx[i]);
-        srv_async = false;
-        goto fail;
-    }
     srv_opened = 1;
     return 0;
 
@@ -715,10 +360,8 @@ fail:;
     int e = errno;
     if (srv_req_fd >= 0) { close(srv_req_fd); srv_req_fd = -1; }
     if (srv_wake_fd >= 0) { close(srv_wake_fd); srv_wake_fd = -1; }
-    /* 시작 잠금을 쥔 채로 내가 만든 FIFO 와 잠금 파일을 지운 뒤 닫는다(flock 이 풀린다) */
     unlink(rp);
     unlink(lp);
-    close(srv_lock_fd); srv_lock_fd = -1;
     errno = e;
     return -1;
 }
@@ -728,12 +371,9 @@ static int open_resp(uint32_t id);
 /* 클라이언트 id 의 응답 FIFO 쓰기 끝을 닫는다. 호출하는 쪽이 srv_resp_mtx[id] 를 잡고 있어야 한다 */
 static void drop_resp_locked(uint32_t id)
 {
-    if (srv_async) pend_clear_locked(id);           /* 닫기 전에 epoll 에서 빼고 나머지를 버린다 */
     if (srv_resp_fd[id] >= 0) {
         close(srv_resp_fd[id]);
         srv_resp_fd[id] = -1;
-        atomic_fetch_sub(&srv_nopen, 1);
-        srv_grown[id] = false;
     }
 }
 
@@ -745,8 +385,7 @@ ssize_t tp_recv_req(msg_hdr_t *hdr, void *payload, size_t cap)
 {
     if (atomic_load(&srv_stopping)) { errno = ECANCELED; return -1; }
 
-    ssize_t n = srv_rbuf_on ? recv_msg_rb(srv_req_fd, &srv_rb, hdr, payload, cap)
-                            : recv_msg(srv_req_fd, hdr, payload, cap);
+    ssize_t n = recv_msg(srv_req_fd, hdr, payload, cap);
     if (n < 0) return -1;
 
     if (hdr->type == WAKE_TYPE) { errno = ECANCELED; return -1; }
@@ -779,110 +418,13 @@ static int open_resp(uint32_t id)
         if (errno == ENXIO || errno == ENOENT) errno = EPIPE;
         return -1;
     }
-    /* 송신 스레드(설계 개선)를 쓰면 막히지 않는 쓰기 그대로 둔다 */
-    if (!srv_async && clear_nonblock(fd) < 0) {
+    if (clear_nonblock(fd) < 0 || apply_pipe_sz(fd) < 0) {
         int e = errno;
         close(fd);
         errno = e;
         return -1;
     }
-    /* 원인 확인 실험: 응답 FIFO 크기. 거부되면(사용자별 한도) 그대로 쓴다. 실제 크기는 tp_server_info 가 기록 */
-    if (srv_resp_sz > 0) (void)fcntl(fd, F_SETPIPE_SZ, srv_resp_sz);
-    atomic_fetch_add(&srv_nopen, 1);                /* 설계 개선(OSP_PIPE_GROW)이 보는 접속 수와 시각 */
-    atomic_store(&srv_open_ns, mono_ns());
     return fd;
-}
-
-/*
- * 이 클라이언트의 나머지 자리 한도. 응답 FIFO 와 나머지를 합쳐 클라이언트당 160KB(요구사항 N-5)를 넘지 않게
- * 160KB − FIFO 크기로 잡는다: 기본 64KB FIFO 면 96KB, 키운 128KB FIFO 면 32KB.
- * (한도에 걸려 8KB 로 만들어진 FIFO 도 64KB 로 쳐서 넉넉히 잡지 않는다.) srv_resp_mtx[id] 를 잡고 부른다.
- */
-static size_t pend_cap_locked(uint32_t id)
-{
-    size_t fifo = srv_resp_sz > 0 ? (size_t)srv_resp_sz : srv_grown[id] ? (size_t)GROW_SZ : 65536u;
-    size_t room = fifo < CLIENT_BUF_MAX ? CLIENT_BUF_MAX - fifo : 0;
-    return room < PEND_CAP ? room : PEND_CAP;
-}
-
-/* 메시지(머리 + payload)의 *done 바이트 뒤를 막히지 않게 쓸 수 있는 만큼 쓴다. 자리가 없으면(EAGAIN) 0, 오류 -1 */
-static int write_from(int fd, const msg_hdr_t *hdr, const void *payload, size_t *done)
-{
-    size_t hl = sizeof *hdr, total = hl + hdr->payload_len;
-    while (*done < total) {
-        struct iovec iov[2];
-        int cnt = 0;
-        if (*done < hl) {
-            iov[cnt++] = (struct iovec){ (char *)hdr + *done, hl - *done };
-            if (hdr->payload_len) iov[cnt++] = (struct iovec){ (void *)payload, hdr->payload_len };
-        } else {
-            iov[cnt++] = (struct iovec){ (char *)payload + (*done - hl), total - *done };
-        }
-        ssize_t w = writev(fd, iov, cnt);
-        if (w < 0) {
-            if (errno == EINTR) continue;
-            return errno == EAGAIN ? 0 : -1;
-        }
-        *done += (size_t)w;
-    }
-    return 0;
-}
-
-/*
- * 설계 개선의 응답 보내기 (OSP_PIPE_ASYNC=1). 워커는 FIFO 에서 클라이언트를 기다리지 않는다.
- *   나머지가 없으면 막히지 않게 써 보고, 자리가 없어 못 쓴 뒤쪽을 나머지로 옮긴 뒤 송신 스레드에 맡긴다.
- *   나머지가 있으면 순서를 지키려고 그 뒤에 붙인다.
- *   나머지는 클라이언트당 한도(pend_cap_locked) 안에서만 둔다. 넘칠 때는 처음 설계처럼 워커가 자리가 날 때까지
- *   기다린다(동시 요청이 많은 클라이언트가 응답을 읽지 않을 때, 그리고 1단계 시험의 1MB 메시지).
- * srv_resp_mtx[id] 를 잡고 부른다. 성공(보냈거나 맡겼다) 0, 실패 -1.
- */
-static int send_resp_async_locked(uint32_t id, const msg_hdr_t *hdr, const void *payload)
-{
-    size_t total = sizeof *hdr + hdr->payload_len;
-    for (int attempt = 0; attempt < 2; attempt++) {
-        if (srv_resp_fd[id] < 0) {
-            srv_resp_fd[id] = open_resp(id);
-            if (srv_resp_fd[id] < 0) return -1;
-        }
-        pend_t *p = &srv_pend[id];
-        uint32_t gen = p->gen;
-        /* 앞선 나머지 뒤에 붙일 자리가 없으면 송신 스레드가 비울 때까지 기다린다 (종료를 놓치지 않게 0.05초마다 본다) */
-        while (p->len > 0 && p->len + total > pend_cap_locked(id) && p->gen == gen && !atomic_load(&srv_stopping)) {
-            struct timespec ts;
-            clock_gettime(CLOCK_MONOTONIC, &ts);
-            ts.tv_nsec += 50 * 1000000L;
-            if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
-            pthread_cond_timedwait(&srv_pend_cv[id], &srv_resp_mtx[id], &ts);
-        }
-        if (p->gen != gen || atomic_load(&srv_stopping)) { errno = EPIPE; return -1; }
-        if (p->len > 0) {                                       /* 순서를 지키려고 뒤에 붙인다 */
-            pend_put(id, hdr, payload, 0);
-            pend_arm(id);
-            return 0;
-        }
-        if (srv_grow) fit_resp_locked(id, total);               /* 나머지가 없을 때만 키운다 */
-        size_t cap = pend_cap_locked(id), done = 0;
-        int fd = srv_resp_fd[id];
-        int rc = write_from(fd, hdr, payload, &done);
-        while (rc == 0 && total - done > cap) {                 /* 나머지가 한도를 넘는다: 자리가 날 때까지 기다리며 쓴다 */
-            if (atomic_load(&srv_stopping)) { errno = EPIPE; rc = -1; break; }
-            struct pollfd pf = { .fd = fd, .events = POLLOUT };
-            (void)poll(&pf, 1, 50);
-            rc = write_from(fd, hdr, payload, &done);
-        }
-        if (rc == 0) {
-            if (done < total) {                                 /* 못 쓴 뒤쪽을 송신 스레드에 맡긴다 */
-                pend_put(id, hdr, payload, done);
-                pend_arm(id);                                   /* 송신 스레드의 epoll 에 EPOLLOUT 을 건다 */
-            }
-            return 0;
-        }
-        int e = errno;
-        drop_resp_locked(id);                                   /* 중간까지 쓴 스트림은 이어 쓸 수 없다 */
-        errno = e;
-        if (!(e == EPIPE && done == 0)) return -1;              /* 처음 설계와 같은 재시도 (아래 tp_send_resp) */
-    }
-    return -1;
 }
 
 int tp_send_resp(const msg_hdr_t *hdr, const void *payload)
@@ -891,14 +433,9 @@ int tp_send_resp(const msg_hdr_t *hdr, const void *payload)
     if (id >= MAX_CLIENTS) { errno = EINVAL; return -1; }
 
     int rc = -1;
+#ifndef DEMO_NO_RESP_MUTEX              /* 동기화 시연용 빌드(scripts/race-demo.sh)에서만 뺀다 */
     pthread_mutex_lock(&srv_resp_mtx[id]);
-    if (srv_async) {
-        rc = send_resp_async_locked(id, hdr, payload);
-        int e = errno;
-        pthread_mutex_unlock(&srv_resp_mtx[id]);
-        errno = e;
-        return rc;
-    }
+#endif
 
     /*
      * 예전 클라이언트가 나간 뒤 같은 번호의 새 클라이언트가 FIFO 를 다시 만든 경우,
@@ -909,7 +446,6 @@ int tp_send_resp(const msg_hdr_t *hdr, const void *payload)
             srv_resp_fd[id] = open_resp(id);
             if (srv_resp_fd[id] < 0) break;
         }
-        if (srv_grow) fit_resp_locked(id, sizeof *hdr + hdr->payload_len);
         struct iovec iov[2] = {
             { (void *)hdr, sizeof *hdr },
             { (void *)payload, hdr->payload_len },
@@ -925,7 +461,9 @@ int tp_send_resp(const msg_hdr_t *hdr, const void *payload)
         if (!(e == EPIPE && done == 0)) break;
     }
 
+#ifndef DEMO_NO_RESP_MUTEX
     pthread_mutex_unlock(&srv_resp_mtx[id]);
+#endif
     return rc;
 }
 
@@ -960,9 +498,6 @@ void tp_server_close(void)
     unlink(rp);
     unlink(lp);
 
-    /* 설계 개선: 송신 스레드가 남은 나머지를 쓰게 잠깐 두고 끝낸다 (응답을 다 받은 클라이언트에게는 남은 것이 없다) */
-    if (srv_async) async_stop();
-
     /*
      * 정상 종료에서는 송신하던 워커가 모두 빠져나온 뒤라 락이 늘 비어 있다(transport.h 의 약속).
      * 서버가 두 번째 신호로 바로 끝날 때는 멈춘 클라이언트에게 write 하며 락을 쥔 워커가 남아 있을 수 있다.
@@ -977,30 +512,7 @@ void tp_server_close(void)
     close(srv_req_fd);  srv_req_fd = -1;
     close(srv_wake_fd); srv_wake_fd = -1;
     close(srv_lock_fd); srv_lock_fd = -1;
-    if (srv_async) {
-        close(srv_ep);   srv_ep = -1;
-        close(srv_evfd); srv_evfd = -1;
-        srv_async = false;
-    }
     srv_opened = 0;
-}
-
-/* 요청 FIFO 와 연 응답 FIFO 들의 버퍼 크기(F_GETPIPE_SZ). 응답 FIFO 는 그 번호의 송신 락을 잡고 읽는다 */
-void tp_server_info(tp_info_t *out)
-{
-    memset(out, 0, sizeof *out);
-    if (!srv_opened) return;
-    int sz = fcntl(srv_req_fd, F_GETPIPE_SZ);
-    if (sz > 0) out->cap_bytes += (uint64_t)sz;
-    for (uint32_t i = 0; i < MAX_CLIENTS; i++) {
-        if (pthread_mutex_trylock(&srv_resp_mtx[i]) != 0) continue;     /* 보내는 중이면 건너뛴다 */
-        if (srv_resp_fd[i] >= 0 && (sz = fcntl(srv_resp_fd[i], F_GETPIPE_SZ)) > 0) {
-            out->cap_bytes += (uint64_t)sz;
-            out->nchan++;
-            if (out->min_chan == 0 || (uint32_t)sz < out->min_chan) out->min_chan = (uint32_t)sz;
-        }
-        pthread_mutex_unlock(&srv_resp_mtx[i]);
-    }
 }
 
 /* ================================================================
@@ -1045,29 +557,11 @@ int tp_client_open(uint32_t client_id)
         return -1;
     }
 
-    /* 잠금 파일은 서버가 요청 FIFO 보다 먼저 만든다. 시작 잠금을 쥐고 내 응답 FIFO 를 만들어 읽기 끝까지 연다 */
-    cli_lock_fd = open(lp, O_RDWR);
-    if (cli_lock_fd < 0) {
-        if (errno == ENOENT) errno = ECONNREFUSED;
-        return -1;
-    }
-    /* 서버가 적어 둔 설계 개선 설정. 처음 설계의 서버(설정 없음)면 읽은 바이트가 모자라 끈다 */
-    conf_t conf;
-    cli_rbuf_on = pread(cli_lock_fd, &conf, sizeof conf, CONF_OFF) == (ssize_t)sizeof conf && conf.rbuf == 1;
-    cli_rb.off = cli_rb.len = 0;
-    if (start_lock(cli_lock_fd) < 0 || make_fifo(mp) < 0) {
-        /* 같은 번호가 실행 중이면 EADDRINUSE. 그 클라이언트의 FIFO 이므로 지우지 않는다. 닫으면 flock 도 풀린다 */
-        int e = errno;
-        close(cli_lock_fd);
-        cli_lock_fd = -1;
-        errno = e;
-        return -1;
-    }
+    if (make_fifo(mp) < 0) return -1;            /* 같은 번호가 실행 중이면 EADDRINUSE */
 
     int keeper = -1;
     cli_resp_fd = open(mp, O_RDONLY | O_NONBLOCK);
     if (cli_resp_fd < 0) goto fail;
-    start_unlock(cli_lock_fd);                   /* 읽는 쪽이 생겼다. 같은 번호로 뒤에 오는 쪽은 EADDRINUSE 로 판정한다 */
     keeper = open(mp, O_WRONLY | O_NONBLOCK);
     if (keeper < 0) goto fail;
     if (clear_nonblock(cli_resp_fd) < 0) goto fail;
@@ -1079,22 +573,24 @@ int tp_client_open(uint32_t client_id)
     }
     if (clear_nonblock(cli_req_fd) < 0) goto fail;
 
+    cli_lock_fd = open(lp, O_RDWR);
+    if (cli_lock_fd < 0) {
+        if (errno == ENOENT) errno = ECONNREFUSED;
+        goto fail;
+    }
+
     atomic_store(&cli_keeper_fd, keeper);
     cli_id = client_id;
     cli_opened = 1;
+    lockwait_open();
     return 0;
 
 fail:;
     int e = errno;
-    /*
-     * 이름을 먼저 지운다 (tp_client_close 와 같은 순서). 읽기 끝을 닫은 뒤에 지우면 그 사이에 같은 번호로 뜬 쪽이
-     * 이 FIFO 를 남은 파일로 보고 새로 만든 것을 지우게 된다. 시작 잠금을 아직 쥐고 있으면 닫을 때 풀린다.
-     */
-    unlink(mp);
     if (keeper >= 0) close(keeper);
     if (cli_resp_fd >= 0) { close(cli_resp_fd); cli_resp_fd = -1; }
     if (cli_req_fd >= 0)  { close(cli_req_fd);  cli_req_fd = -1; }
-    close(cli_lock_fd); cli_lock_fd = -1;
+    unlink(mp);
     errno = e;
     return -1;
 }
@@ -1138,9 +634,8 @@ static int wait_first_resp(void)
 /* 응답 1개 받기. 수신 스레드 하나만 부른다. 서버가 끝나면 -1, errno = ECONNRESET */
 ssize_t tp_recv_resp(msg_hdr_t *hdr, void *payload, size_t cap)
 {
-    if (atomic_load(&cli_keeper_fd) >= 0 && cli_rb.len == 0 && wait_first_resp() < 0) return -1;
-    ssize_t n = cli_rbuf_on ? recv_msg_rb(cli_resp_fd, &cli_rb, hdr, payload, cap)
-                            : recv_msg(cli_resp_fd, hdr, payload, cap);
+    if (atomic_load(&cli_keeper_fd) >= 0 && wait_first_resp() < 0) return -1;
+    ssize_t n = recv_msg(cli_resp_fd, hdr, payload, cap);
     if (n >= 0 || errno == EMSGSIZE) {
         int k = atomic_exchange(&cli_keeper_fd, -1);
         if (k >= 0) close(k);
@@ -1161,4 +656,5 @@ void tp_client_close(void)
     close(cli_req_fd);  cli_req_fd = -1;
     close(cli_lock_fd); cli_lock_fd = -1;
     cli_opened = 0;
+    lockwait_close(cli_id);
 }

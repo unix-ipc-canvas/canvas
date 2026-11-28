@@ -1,60 +1,57 @@
-UNIX시스템프로그래밍 설계과제 - 2팀(Canvas) - 다중 그림판 공유 캔버스 서버
-=========================================================================
-
-팀원: 이동건(2022152025, 팀장, shm), 김병수(2022152008, pipe), 오현근(2022152024, mq)
-같은 응용(여러 사람이 같은 그림판에 동시에 그리는 서버)을 pipe(FIFO), System V message queue,
-System V shared memory + semaphore 세 버전으로 구현했다. 전송 계층만 다르고 나머지는 같은 코드다.
-System V key 는 60020 ~ 60029(60xxy, 팀 번호 02), FIFO 는 /tmp/osproject_2_* 이다.
+UNIX시스템프로그래밍 설계과제 - 공유 캔버스 서버
 
 1. 실행 환경
-   - Linux (측정: Ubuntu 26.04.1 LTS, 커널 7.0.0-43(1단계, 2단계 1차)·7.0.0-44(2단계 2차, 1단계 벤치의 1~1024 측정), Intel Core 5 120U,
-     논리 CPU 12개, 메모리 약 15GiB, 가상화 없음)
-   - gcc 15.2, GNU make. 외부 라이브러리 없음. 그래프만 Python 3 + matplotlib.
+   (모든 측정을 한 측정용 컴퓨터. 측정마다 results/.../bench_env.txt, results/app_env.txt 에 같은 내용이 남는다)
+   - OS / 커널: Ubuntu 26.04.1 LTS / 7.0.0-43-generic
+   - gcc: gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+   - CPU / 코어 수 / 메모리: Intel Core 5 120U, 10코어(P코어 2개 + E코어 8개) 12스레드 / 메모리 14GiB
+   - 가상화 여부: 없음 (systemd-detect-virt: none). CPU 주파수 관리자 powersave
+   - IPC 한도(기본값): msgmax 8192, msgmnb 16384, PIPE_BUF 4096, pipe 버퍼 65536
 
 2. 컴파일
-   make            전체 빌드 (1단계 벤치마크 4종, 2단계 응용 3종 x 3버전, 실행기, 검증기, 시험 도구)
-   make bench      1단계 벤치마크만 (bench_pipe, bench_mq, bench_shm, bench_upipe)
-   make app        2단계 응용만 (server_*, client_*, draw_*, loadgen, verify)
-   make pipe       pipe 버전만 (make mq, make shm 도 같음)
-   make test       검증 (1~3분, 우리 서버가 떠 있지 않을 때)
-   make ipcclean   비정상 종료로 남은 IPC 자원과 FIFO 삭제
-   make dist       제출용 osproject_2.tar
+   make            전체 (1단계 벤치마크 + 2단계 응용, 3가지 IPC)
+   make bench      1단계 벤치마크만
+   make app        2단계 응용만
+   make pipe       pipe 버전만 (mq, shm 도 같음)
+   make test       검증 스크립트 실행 (PASS / FAIL / SKIP 출력)
 
-3. 실행 방법 (<ipc> 는 pipe, mq, shm)
-   (1) 서버. Ctrl+C 로 끝나면 그림판별 체크섬을 출력하고 IPC 자원을 모두 지운다.
-       ./bin/server_<ipc>                    그림판 8개, 워커 4, 타일 rwlock(64 x 64)
-       ./bin/server_<ipc> -K 1 -l room       그림판 1개, 그림판 전체 mutex
-   (2) 그리기 클라이언트 (마우스를 지원하는 터미널에서, 여러 터미널에 띄우면 함께 그린다)
-       ./bin/draw_<ipc> -k 0                 왼쪽 버튼 끌기: 그리기, 1~9: 색, b/r: 붓/사각형, 휠: 확대, q: 끝
-   (3) 자동 그리기 클라이언트와 실행기
-       ./bin/client_<ipc> -i 0               기준 워크로드(DRAW 90%, SNAPSHOT 10%) 10,000개
-       ./bin/loadgen -N 1024 -K 8 -M /tmp/man.txt -- ./bin/client_<ipc> -d 3 -w 50
-                                             클라이언트 1024개를 함께 시작시키고 결과를 합친다
-       ./bin/verify -K 8 -M /tmp/man.txt     실행기의 목록으로 정답 체크섬 (서버 출력과 같아야 한다)
-   (4) 데모 순서: 서버 -> draw 2개 이상 -> loadgen 으로 부하 -> ipcs -> 서버 Ctrl+C -> ipcs (남은 자원 없음)
-   (5) 설계 개선 모드 (서버에만 환경 변수, 기본값은 개선 전 설계)
-       OSP_MQ_RESP_Q=8 OSP_MQ_ADMIT=1 ./bin/server_mq     mq 응답 큐 8개 + 요청 큐 입장 제한
-       OSP_SHM_REQ=per ./bin/server_shm                   shm 클라이언트별 요청 링
-       OSP_PIPE_GROW=1 OSP_PIPE_ASYNC=1 ./bin/server_pipe pipe 응답 FIFO 키우기 + 송신 스레드
+3. 실행
+   서버를 먼저 띄우고(같은 IPC 의 서버는 하나만), 다른 터미널에서 같은 IPC 의 클라이언트를 띄운다.
+     ./bin/server_shm                                 워커 4, 전역 락
+     for i in 0 1 2 3; do ./bin/client_shm -i $i -f 16 & done; wait    클라이언트 4개 (번호는 서로 달라야 한다)
+     ./bin/verify -c 4                                위 4개 클라이언트의 정답 체크섬
+   서버는 Ctrl+C(SIGINT) 또는 kill -TERM 으로 끝낸다. 받은 요청을 다 처리한 뒤 canvas_shm.pgm 을 저장하고
+   "checksum <16진수>" 를 출력한다. 이 값이 verify 의 출력과 같아야 한다.
+   서버 옵션 (괄호는 기본값)
+     -w N   워커 수 1~64 (4)
+     -l S   락 방식 global, tile, tile-rw, none (global). none 은 경쟁 상태 시연용이다
+     -t N   타일 한 변, 16~1024 의 2의 거듭제곱 (64). tile, tile-rw 에서만 쓴다
+     -d     작업 큐와 워커 없이 수신 스레드가 직접 처리한다 (큐 비용 확인용)
+     -p F   끝날 때 저장할 PGM 경로 (canvas_<ipc>.pgm)
+     -O F   끝날 때 서버 자원 사용량을 CSV F 에 한 줄 덧붙인다. -e 실험, -R 반복, -C 커밋은 그 줄의 칸 (측정 스크립트용)
+   서버 환경 변수 (실험용, 주지 않으면 기본값)
+     pipe: OSP_PIPE_SZ (FIFO 버퍼 바이트, 기본은 커널 기본값 64KB)
+     shm:  OSP_SHM_CHUNK, OSP_SHM_REQ_CHUNKS, OSP_SHM_RESP_CHUNKS (링의 칸 크기와 요청 링·응답 링의 칸 수)
+           OSP_SHM_REQ_RING=per (요청 링을 클라이언트마다 따로 둔다. 기본 shared 는 링 하나를 함께 쓴다)
+   클라이언트 주요 옵션: -i 번호 -n 요청수 -m DRAW비율 -f 동시요청수
+   사람이 직접 그리기: 서버를 띄운 뒤 터미널마다 ./bin/draw_shm (pipe, mq 도 같음). 여러 명이 동시에 그린다.
+     마우스 왼쪽 끌기=그리기, 1~9=색, b/r=붓/사각형, [ ]=붓 크기, 휠·+/-/0=확대, 방향키=이동, q=끝
+   클라이언트, 검증기, 벤치마크(bench_*)의 모든 옵션과 기본값은 -h 로 본다. 예: ./bin/client_shm -h
 
-4. 측정 재현 (측정용 컴퓨터 한 대에서, 다른 무거운 작업을 멈추고)
-   scripts/bench.sh                          1단계 측정 -> results/bench_*.csv
-   python3 scripts/plot-bench.py results/stage1-r20 docs/assets/bench/stage1-r20
-   EXPS="clients" scripts/exp-stage1.sh      1단계 벤치로 클라이언트 1~1024, 반복 30 (2차 원인 확인용, 약 40분) -> results/exp-clients/
-   python3 scripts/plot-clients.py           위 측정의 그래프와 요약표 -> docs/assets/bench/exp-clients/
-   scripts/app-bench.sh                      2단계 측정(실험 11개, 조건마다 30번, 약 3시간) -> results/app/<실험>.csv
-   REPS=2 EXPS="scale" OUT=/tmp/x scripts/app-bench.sh     일부만 짧게
-   python3 scripts/plot-app.py               2단계 요약표와 그래프 -> docs/assets/app/
-   scripts/race-start.sh -n 150 -l 12        시작 구간 경쟁 재현 실험
-   EXPS="cause-workers cause-lockw cause-mix cause-ring" scripts/app-bench.sh
-                                             본 측정 뒤에 추가한 원인 확인 실험 4개 (약 30분)
-   EXPS="cause-pipe" scripts/app-bench.sh    pipe 원인 확인 (약 7분)
-   EXPS="imp-all target-all cause-scan" scripts/app-bench.sh
-                                             세 IPC 개선 전후, 목표 부하 전후, shm 링 훑기 확인 (약 1시간 15분)
-   scripts/syscall-count.sh 20000 -m 90 -f 16   요청 하나당 시스템 콜 수 (strace -c)
-   scripts/demo-check.sh 1024 3 [그림판 수]   세 버전 x 클라이언트 1024개: 체크섬과 남은 자원 확인
-   측정은 전원 어댑터를 연결하고 배터리가 완충일 때만 시작한다(bench.sh, app-bench.sh 가 확인).
-   측정 원자료는 results/ 에 있다 (1단계: bench_*.csv(반복 5번), stage1-r20/(반복 20번), exp-*/ / 2단계 2차: app/, 측정 화면 기록
-   run-*.log, 감시 기록 monitor-*.log / 2단계 1차: round1/).
-   2단계는 두 번 했다. 1차(그림판 1개, 클라이언트 1~8개)를 검증한 뒤 목표를 사람 1024명으로 키워 예측부터 다시 했고(2차),
-   이 코드는 2차다. round1/ 은 1차 코드로 잰 원자료라 이 코드로는 같은 실험을 다시 할 수 없다(round1/README.txt).
+4. 측정 재현
+   1단계 (IPC 기초 성능, 측정용 컴퓨터에서 다른 무거운 프로그램을 끄고 실행)
+     OUT=results/stage1-r20 scripts/bench.sh    반복 20번, 약 32분 -> results/stage1-r20/bench_*.csv, bench_env.txt
+     scripts/exp-stage1.sh                      CPU 배치 실험 -> results/exp-cpu1, exp-pbig, exp-pcore, exp-ecore
+     python3 scripts/plot-bench.py results/stage1-r20 docs/assets/bench/stage1-r20    그래프와 요약표
+     python3 scripts/compare-bench.py docs/assets/bench/experiments.md results/stage1-r20:results/exp-msgmax-up results/stage1-r20:results/exp-pbig results/exp-pbig:results/exp-cpu1 results/stage1-r20:results/exp-pcore results/stage1-r20:results/exp-ecore
+     mq 한도 상향 실험(관리자 권한): sudo sysctl -w kernel.msgmax=1048640 kernel.msgmnb=16777216
+       뒤 IPCS=mq OUT=results/exp-msgmax-up scripts/bench.sh, 끝나면 sudo sysctl -w kernel.msgmax=8192 kernel.msgmnb=16384
+     results/ 바로 아래의 bench_*.csv 는 처음 측정(반복 5번)으로, 성능 예측의 근거다.
+   2단계 (응용)
+     scripts/app-bench.sh                       실험 7가지 × IPC 3 × 반복 20번, 약 26분 -> results/app_*.csv, app_env.txt
+     python3 scripts/plot-app.py                그래프와 요약표 -> docs/assets/app/
+     scripts/exp-stage2.sh                      원인 확인 실험(약 10분) -> results/exp-app-*/
+
+5. IPC 자원 확인
+   실행 종료 후 ipcs 로 남은 자원이 없는지 확인한다.
+   비정상 종료로 남았으면 make ipcclean
