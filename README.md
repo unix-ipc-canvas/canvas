@@ -27,7 +27,7 @@ canvas/
 │   ├── bench/        # 1단계 echo 벤치마크
 │   └── test/         # 시험 도구 (전송 계층 tptest, 서버 apptest)
 ├── scripts/          # 검증·측정 스크립트
-├── results/          # 측정 원자료 CSV
+├── results/          # 측정 원자료 CSV (폴더별 안내: results/README.txt)
 └── docs/
     ├── assignment/     # 과제 원문과 핵심 정리
     ├── requirements/   # 요구사항

@@ -1,4 +1,5 @@
 UNIX시스템프로그래밍 설계과제 - 공유 캔버스 서버
+(이 tar 에 무엇이 있는지는 6절, 측정 원자료 results/ 의 폴더별 안내는 results/README.txt)
 
 1. 실행 환경
    (모든 측정을 한 측정용 컴퓨터. 측정마다 results/.../bench_env.txt, results/app_env.txt 에 같은 내용이 남는다)
@@ -50,15 +51,33 @@ UNIX시스템프로그래밍 설계과제 - 공유 캔버스 서버
      results/ 바로 아래의 bench_*.csv 는 처음 측정(반복 5번)으로, 성능 예측의 근거다.
    2단계 (응용, 모든 프로세스를 P코어에 고정)
      taskset -c 0-3 env REPS=30 scripts/app-bench.sh
-                                                실험 7가지 × 조건 39 × IPC 3 × 반복 30번(3,510번), 약 22분 -> results/app_*.csv, app_env.txt
+                                                실험 7가지의 조건 39개 × IPC 3 × 반복 30번(3,510번), 약 22분 -> results/app_*.csv, app_env.txt
      python3 scripts/plot-app.py                그래프와 요약표 -> docs/assets/app/
      EXPS="pipesz30 shmring30 shmmem30" scripts/exp-stage2.sh
                                                 설계 개선 전후를 30번 번갈아(2,280번, 약 30분) -> results/exp-app-pipesz30, exp-app-shmring30, exp-app-shmmem30
      python3 scripts/compare-app.py results/exp-app-pipesz30 docs/assets/app/exp-app-pipesz30 64k
                                                 전후 비교표와 그래프 (shmring30 은 기준 shared, shmmem30 은 def)
      scripts/exp-stage2.sh                      원인 확인 실험(11/20, 약 10분) -> results/exp-app-*/
-     results/app-1120/ 은 CPU 를 고정하지 않은 첫 본 측정(반복 20번)이고, results/meas-1129/ 는 11/29 측정 창의 출력이다.
+     results/app-1120/ 은 CPU 를 고정하지 않은 2단계 첫 측정(11/20, 반복 20번)이고, results/meas-1129/ 는 11/29 측정 창의 출력이다.
 
 5. IPC 자원 확인
    실행 종료 후 ipcs 로 남은 자원이 없는지 확인한다.
    비정상 종료로 남았으면 make ipcclean
+
+6. tar 안의 파일 (make dist 로 만든다)
+   Makefile, readme.txt   빌드와 이 안내
+   include/, src/         프로그램 소스 19개
+     src/transport/       IPC 별 전송 계층 transport_pipe.c, transport_mq.c, transport_shm.c
+                          (transport_upipe.c 는 1단계 벤치마크 전용 익명 pipe)
+     src/common/          서버 server.c, 클라이언트 client.c, 그리기 클라이언트 draw.c, 검증기 verify.c,
+                          캔버스 canvas.c, 워크로드 workload.c, 공통 함수 util.c
+     src/bench/           1단계 echo 벤치마크 bench.c
+     src/test/            make test 가 쓰는 시험 도구 tptest.c(전송 계층), apptest.c(서버)
+   scripts/               측정(bench.sh, app-bench.sh, exp-stage1.sh, exp-stage2.sh), 그래프·요약표(plot-*.py,
+                          compare-*.py), 시험(verify.sh = make test), 시연(demo.sh, race-demo.sh) 등 19개
+   results/               측정 원자료 789개. 서버 비교와 설계 개선 실험은 번갈아 잰 회차마다 폴더를 따로 두어
+                          파일이 많다(폴더 248개에 726개). 폴더마다 어느 측정인지(날짜, 커밋, 실행 수)와
+                          보고서 어디에 쓰였는지는 results/README.txt 에 있다.
+   이 tar 의 Makefile, include/, src/, scripts/ 는 11/29 측정 때의 커밋 60efe4f 와 같다. 그보다 앞선 원자료는
+   그때의 커밋(CSV 의 commit 칸)으로 쟀고, 그 코드는 공개 저장소 https://github.com/unix-ipc-canvas/canvas 에 있다.
+   설계·측정 문서(docs/)와 AI 활용 기록도 공개 저장소에 있다.
