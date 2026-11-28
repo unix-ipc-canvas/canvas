@@ -2,7 +2,8 @@
 """측정 원자료 검사. make test 의 T-40, T-41, T-42 가 실행한다.
 
   check-results.py T-40   1단계 원자료에 메시지 크기 5단계 이상 × 클라이언트 1·2·4·8 × IPC 3종의 모든 조합이 있는가
-  check-results.py T-41   results/ 아래 1단계 CSV 머리글이 원자료 형식의 열과 같은가 (2단계 results/app/ 은 T-42)
+  check-results.py T-41   results/ 아래 1단계 CSV 머리글이 원자료 형식의 열과 같은가 (2단계 results/app/ 은 T-42,
+                          1차 원자료 results/round1/ 은 1차 코드의 형식이라 검사하지 않는다)
   check-results.py T-42   2단계 원자료(results/app/)에 실험마다 세 IPC 가 같은 조건으로 30번 이상 있는가
 
 첫 줄에 한 줄 요약을 쓰고, 그다음 줄부터 문제를 쓴다.
@@ -101,7 +102,8 @@ def t41():
     if have_doc and code != doc:
         finish(1, '측정 방법 문서의 원자료 형식과 util.h 의 CSV_HEADER 가 다르다', [f'문서: {doc}', f'코드: {code}'])
     want = code.split(',')
-    files = sorted(f for f in glob.glob('results/**/*.csv', recursive=True) if not f.startswith('results/app/'))
+    files = sorted(f for f in glob.glob('results/**/*.csv', recursive=True)
+                   if not f.startswith(('results/app/', 'results/round1/')))
     if not files:
         finish(2, 'results/ 에 1단계 CSV 없음 (측정 전)')
     problems, n_rows = [], 0
