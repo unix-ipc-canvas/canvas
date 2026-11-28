@@ -34,9 +34,9 @@
  *   (예전 세션의 응답, 이미 받은 번호, 같은 칸을 쓰는 다른 요청의 응답은 버린다).
  * 끝내기: 갱신 스레드(-I 주기 + QUIT_WAIT_SEC), 띄운 요청의 응답, 마지막 STATS 의 응답을 차례로 QUIT_WAIT_SEC 까지만
  *   기다린다. 서버가 멈춰 있으면(kill -STOP, 서버 터미널의 Ctrl+Z) 응답이 오지 않기 때문이다.
- * DECISION: 그 안에 끝나지 않거나 끝내는 중에 SIGINT·SIGTERM 을 또 받으면, 남은 스레드를 거두지 않은 채 tp_client_close 를
- *   부르고 _exit(1) 한다(quit_now). 막힌 tp_recv_resp 를 깨우는 함수가 transport.h 에 없어서다. "송수신 스레드가 빠져나온
- *   뒤에 닫는다"는 약속을 어기지만 프로세스가 곧바로 끝나므로 닫은 자원을 다시 쓰지 않는다(client.c 의 두 번째 신호와 같은 판단).
+ * DECISION: 그 안에 끝나지 않거나 끝내는 중에 SIGINT·SIGTERM 을 또 받으면, 남은 스레드를 거두지 않은 채 tp_client_abort 를
+ *   부르고 _exit(1) 한다(quit_now). 막힌 tp_recv_resp 를 깨우는 함수가 transport.h 에 없어서다. tp_client_abort 는 송수신
+ *   스레드가 쓰고 있는 fd·버퍼는 건드리지 않고 남는 이름(pipe 버전의 응답 FIFO)만 지운다(client.c 의 두 번째 신호와 같다).
  * DECISION: 명령 줄 모드에서 입력을 기다리는 중에 신호로 끝낼 때는 입력 스레드를 거두지 않는다(fgets 를 깨울 수 없다).
  *   그 스레드는 fgets 안에서 stdin 잠금을 쥐고 있고, glibc 의 exit 는 stdio 스트림 잠금을 모두 잡은 뒤 비우므로
  *   main 에서 돌아가면 멈춘다. 그때는 stdout 을 비우고 _exit 한다.
@@ -87,6 +87,10 @@ static struct {
     _Atomic uint64_t next_id;
     uint64_t base_id;
     uint8_t *rbuf;
+
+    /* 끝낼 때 거둘 스레드 (main 만 쓴다). quit_now 는 아직 거두지 않은 것을 분리한다 */
+    pthread_t t_recv, t_sig, t_ref;
+    bool ref_live;
 
     /* 아래는 mtx 로 보호한다 */
     pthread_mutex_t mtx;
@@ -863,7 +867,11 @@ static void quit_now(void)
     fprintf(stderr, "draw_%s: #%u %s 기다리지 않고 끝낸다 (내가 그린 DRAW %llu개, 오류 %llu개)\n", IPC_NAME, D.id,
             aborted ? "끝내는 중에 신호를 또 받아" : "서버가 응답하지 않아", mine, err);
     fflush(stdout);
-    tp_client_close();
+    /* 거두지 않고 끝내는 스레드를 분리해 둔다. 강제 종료에 깨어나 먼저 끝난 스레드가 거두지 않은 스레드로 남지 않는다 */
+    pthread_detach(D.t_recv);
+    pthread_detach(D.t_sig);
+    if (D.ref_live) pthread_detach(D.t_ref);
+    tp_client_abort();
     _exit(1);
 }
 
@@ -973,11 +981,12 @@ int main(int argc, char **argv)
         D.scale = 16;
     }
 
-    pthread_t t_recv, t_sig, t_in, t_ref = 0, t_scr = 0;
-    pthread_create(&t_recv, NULL, recv_main, NULL);
-    pthread_create(&t_sig, NULL, signal_main, NULL);
+    pthread_t t_in, t_scr = 0;
+    pthread_create(&D.t_recv, NULL, recv_main, NULL);
+    pthread_create(&D.t_sig, NULL, signal_main, NULL);
     if (D.tty) {
-        pthread_create(&t_ref, NULL, refresh_main, NULL);
+        pthread_create(&D.t_ref, NULL, refresh_main, NULL);
+        D.ref_live = true;
         pthread_create(&t_scr, NULL, screen_main, NULL);
         pthread_create(&t_in, NULL, input_tty_main, NULL);
     } else {
@@ -999,7 +1008,8 @@ int main(int argc, char **argv)
         bool ref_ok = wait_flag_locked(&D.ref_done, D.interval_ms / 1000 + 1 + QUIT_WAIT_SEC);
         pthread_mutex_unlock(&D.mtx);
         if (!ref_ok) quit_now();
-        pthread_join(t_ref, NULL);
+        pthread_join(D.t_ref, NULL);
+        D.ref_live = false;
     } else {
         pthread_mutex_lock(&D.mtx);
         bool in_done = D.in_done;
@@ -1030,7 +1040,7 @@ int main(int argc, char **argv)
     gone = D.server_gone;
     pthread_mutex_unlock(&D.mtx);
     if (!recv_ok) quit_now();                   /* 마지막 STATS 의 응답이 오지 않는다 */
-    pthread_join(t_recv, NULL);
+    pthread_join(D.t_recv, NULL);
     if (!gone) {
         msg_hdr_t h;
         memset(&h, 0, sizeof h);
@@ -1040,8 +1050,8 @@ int main(int argc, char **argv)
         tp_send_req(&h, NULL);
     }
     tp_client_close();
-    pthread_kill(t_sig, SIGUSR1);
-    pthread_join(t_sig, NULL);
+    pthread_kill(D.t_sig, SIGUSR1);
+    pthread_join(D.t_sig, NULL);
 
     if (D.tty)
         printf("draw_%s: #%u 끝. 내가 그린 DRAW %llu개, 오류 %llu개%s%s\n", IPC_NAME, D.id,

@@ -595,6 +595,15 @@ void tp_server_close(void)
     server_release();
 }
 
+/*
+ * 강제 종료 직전 (transport.h). shm 버전의 닫기는 세마포어를 먼저 지워 막힌 semop 을 깨우고, 전송 계층 안에 있던
+ * 스레드가 모두 빠져나온 뒤에 떼어 내므로 송수신하던 스레드가 남아 있어도 그대로 쓸 수 있다.
+ */
+void tp_server_abort(void)
+{
+    tp_server_close();
+}
+
 /* ================================================================
  * 클라이언트 쪽
  * ================================================================ */
@@ -795,4 +804,10 @@ void tp_client_close(void)
     }
     atomic_store(&cli_opened, false);
     cli_detach();
+}
+
+/* 강제 종료 직전 (transport.h). 닫기가 막혀 있는 송수신이 WAIT_MS 안에 빠져나오기를 기다린 뒤 떼어 내므로 그대로 쓴다 */
+void tp_client_abort(void)
+{
+    tp_client_close();
 }

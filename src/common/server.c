@@ -24,16 +24,14 @@
  *   admin 이 신호를 받음 → tp_server_wake → recv 가 ECANCELED 로 빠져나오며 큐를 닫음 → 워커가 큐를 비우고 끝남
  *   → main 이 PGM 저장과 체크섬 출력 → tp_server_close.
  *   스레드가 복구할 수 없는 오류를 만나면 오류를 적고 begin_stop 으로 같은 길을 시작한다(종료 코드 1).
- *   admin 은 첫 신호 뒤에도 신호를 기다린다. 두 번째 신호를 받으면 남은 응답을 기다리지 않고 tp_server_close 를 부른 뒤
+ *   admin 은 첫 신호 뒤에도 신호를 기다린다. 두 번째 신호를 받으면 남은 응답을 기다리지 않고 tp_server_abort 를 부른 뒤
  *   _exit(1) 한다. main 과 admin 중 먼저 close_mtx 를 잡은 쪽만 닫는다.
  *
- * DECISION: 두 번째 신호로 끝낼 때는 송신 중인 워커를 거두지 않은 채 tp_server_close 를 부르고 _exit 한다.
+ * DECISION: 두 번째 신호로 끝낼 때는 송신 중인 워커를 거두지 않은 채 tp_server_abort 를 부르고 _exit 한다.
  *   멈춘 클라이언트(kill -STOP, Ctrl+Z)에게 보내던 워커는 돌아오지 않아 첫 신호만으로는 끝나지 않는데,
- *   transport.h 에는 막힌 송신을 깨우는 함수가 없다. "송신 스레드가 빠져나온 뒤에 닫는다"는 약속을 어기지만
- *   프로세스가 곧바로 끝나므로 닫은 자원을 다시 쓰지 않는다(client.c 의 두 번째 신호와 같은 판단).
- *   캔버스가 그리는 도중일 수 있어 PGM 과 체크섬은 쓰지 않는다. pipe 버전의 닫기는 송신 락을 기다리지 않는다.
- *   그래서 이 경로에서는 ThreadSanitizer 가 닫기(fd 닫기, 버퍼 해제)와 아직 전송 계층 안에 있는 스레드 사이의 경쟁을
- *   보고한다(pipe·mq). 정상 종료 경로에서는 보고가 없다.
+ *   transport.h 에는 막힌 송신을 깨우는 함수가 없다. tp_server_abort 는 워커와 수신 스레드가 쓰고 있을 수 있는
+ *   fd·버퍼·mutex 는 건드리지 않고 프로세스가 끝나도 남는 것(이름, IPC 자원)만 지운다. 나머지는 _exit 가 거둔다.
+ *   캔버스가 그리는 도중일 수 있어 PGM 과 체크섬은 쓰지 않는다.
  *
  * DECISION: 통계 카운터(n_draw, n_snapshot)는 응답을 보내기 전에 올린다. 보낸 뒤에 올리면, 응답을 받은 클라이언트가
  *   곧바로 보낸 STATS 를 다른 워커가 먼저 처리해 방금 처리한 요청이 빠진 값을 돌려줄 수 있다(T-16).
@@ -117,7 +115,7 @@ static struct {
     atomic_int       signo;
     atomic_bool      stopping;      /* 종료 절차를 시작했다 */
     atomic_bool      forced;        /* 두 번째 신호로 닫는 중이다. 워커는 더 보내지 않는다 */
-    pthread_mutex_t  close_mtx;     /* tp_server_close 를 한 번만 부른다 (main 과 admin) */
+    pthread_mutex_t  close_mtx;     /* 닫기(tp_server_close, 강제 종료는 tp_server_abort)를 한 번만 한다 (main 과 admin) */
     bool             tp_closed;
 } S = {
     .qmtx = PTHREAD_MUTEX_INITIALIZER,
@@ -345,7 +343,7 @@ static void *admin_main(void *arg)
     atomic_store(&S.forced, true);
     fprintf(stderr, "server_%s: 두 번째 신호. 남은 응답을 기다리지 않고 끝낸다 (PGM 저장과 체크섬 출력 없음)\n",
             tp_name());
-    tp_server_close();
+    tp_server_abort();
     _exit(1);
 }
 
