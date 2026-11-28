@@ -46,6 +46,26 @@ cpu_snapshot() {
     top -b -n 2 -d 1 -w 200 | awk '/^top -/{n++} n == 2' | sed -n '1,5p;7,19p'
 }
 
+# 전원(어댑터 연결, 배터리 잔량)과 CPU 0~3 의 현재 주파수. 측정 조건이 실행 내내 같았는지 앞뒤로 남긴다
+power_snapshot() {
+    local p found=0
+    for p in /sys/class/power_supply/*; do
+        [ -e "$p/type" ] || continue
+        found=1
+        case $(cat "$p/type") in
+            Mains)   echo "$(basename "$p"): 어댑터 online=$(cat "$p/online" 2>/dev/null)" ;;
+            Battery) echo "$(basename "$p"): 배터리 $(cat "$p/capacity" 2>/dev/null)% $(cat "$p/status" 2>/dev/null)" ;;
+        esac
+    done
+    [ "$found" = 1 ] || echo "(전원 정보 없음)"
+    local c f
+    for c in 0 1 2 3; do
+        f=/sys/devices/system/cpu/cpu$c/cpufreq/scaling_cur_freq
+        if [ -r "$f" ]; then echo "cpu$c 현재 주파수: $(( $(cat "$f") / 1000 )) MHz"; fi
+    done
+    return 0
+}
+
 {
     export LC_ALL=C
     echo "# scripts/app-bench.sh 가 측정을 시작할 때 기록한 환경"
@@ -69,6 +89,7 @@ cpu_snapshot() {
     echo "ulimit -n: $(ulimit -n)"
     echo; echo "## 전송 계층 환경 변수 (OSP_*, 설계 개선 실험)"
     osp=$(env | grep '^OSP_' | sort); echo "${osp:-(없음)}"
+    echo; echo "## 측정 시작 때 전원과 주파수"; power_snapshot
     echo; echo "## 측정 시작 때 CPU 를 쓰는 프로세스"; cpu_snapshot
 } > "$OUT/app_env.txt"
 
@@ -164,6 +185,7 @@ echo "측정 끝: ${elapsed}초, 실패 $failed 번"
 {
     export LC_ALL=C
     echo; echo "## 측정 끝: $(date -Iseconds), ${elapsed}초, 실행 $done_runs 번, 실패 $failed 번"
+    echo; echo "## 측정 끝 때 전원과 주파수"; power_snapshot
     echo; echo "## 측정 끝 때 CPU 를 쓰는 프로세스"; cpu_snapshot
 } >> "$OUT/app_env.txt"
 left=""
