@@ -22,6 +22,10 @@
  *  - tp_send_req 도 여러 스레드가 동시에 불러도 된다.
  *  - tp_server_close, tp_client_close 는 송수신하던 스레드가 모두 빠져나온 뒤에 부른다.
  *    서버는 tp_server_wake 로 수신 스레드를 깨워 끝낸 뒤, 클라이언트는 띄워 둔 요청의 응답을 다 받은 뒤 부른다.
+ *  - 송수신하던 스레드를 거두지 못한 채 곧바로 끝낼 때(두 번째 SIGINT·SIGTERM, 응답하지 않는 상대)는 닫기 대신
+ *    tp_server_abort, tp_client_abort 를 부르고 바로 _exit 한다. 이 둘은 다른 스레드가 쓰고 있을 수 있는 fd, 버퍼,
+ *    mutex 를 건드리지 않고, 프로세스가 끝나도 남는 것(FIFO·잠금 파일의 이름, System V 자원)만 지운다.
+ *    fd 와 메모리는 _exit 때 커널이 거둔다. 상대의 막힌 송수신은 자원이 지워지거나 fd 가 닫히면 EPIPE·ECONNRESET 으로 끝난다.
  *
  * 순서
  *  - 클라이언트의 첫 요청은 REQ_HELLO 다. 응답을 하나라도 받기 전에 보낸다.
@@ -48,7 +52,7 @@
  *   성공하면 0, tp_recv_* 는 받은 payload 길이를 돌려준다.
  *
  * 자원
- *  - 서버가 만든 IPC 자원과 파일은 tp_server_close 에서 모두 지운다 (ipcs 와 /tmp 에 남으면 안 된다).
+ *  - 서버가 만든 IPC 자원과 파일은 tp_server_close(강제 종료는 tp_server_abort)에서 모두 지운다 (ipcs 와 /tmp 에 남으면 안 된다).
  *  - 비정상 종료로 남은 것은 다음에 같은 자원을 만드는 쪽(서버, 같은 번호의 클라이언트)이 지우거나 make ipcclean 으로 지운다.
  *    실행 중인 상대의 자원은 지우지 않는다.
  */
@@ -73,12 +77,14 @@ ssize_t tp_recv_req(msg_hdr_t *hdr, void *payload, size_t cap); /* 요청 1개 �
 int     tp_send_resp(const msg_hdr_t *hdr, const void *payload);/* hdr->client_id 에게 응답 */
 void    tp_server_wake(void);                                   /* 막혀 있는 tp_recv_req 깨우기 (종료용). 그 뒤의 tp_recv_req 는 모두 ECANCELED */
 void    tp_server_close(void);                                  /* 자원 모두 삭제 */
+void    tp_server_abort(void);                                  /* 강제 종료 직전: 남는 이름과 IPC 자원만 삭제 (스레드 약속) */
 
 /* ---- 클라이언트 쪽 ---- */
 int     tp_client_open(uint32_t client_id);                     /* 요청 채널 연결 + 내 응답 채널 만들기 */
 int     tp_send_req(const msg_hdr_t *hdr, const void *payload);
 ssize_t tp_recv_resp(msg_hdr_t *hdr, void *payload, size_t cap);/* 응답 1개 받기 (막힘) */
 void    tp_client_close(void);
+void    tp_client_abort(void);                                  /* 강제 종료 직전: 남는 이름만 삭제 (스레드 약속) */
 
 /*
  * ---- 서버와 클라이언트를 한 프로세스가 fork 로 띄울 때 (1단계 벤치마크) ----

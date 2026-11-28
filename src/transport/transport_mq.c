@@ -568,6 +568,22 @@ void tp_server_close(void)
     server_release();
 }
 
+/*
+ * 강제 종료 직전 (transport.h). 감시 스레드를 거두고 큐 둘과 잠금 파일의 이름을 지운다. 막혀 있던 msgsnd, msgrcv 는
+ * EIDRM 으로 깨어난다(클라이언트의 수신은 ECONNRESET, 송신은 EPIPE). 버퍼, 송신 mutex, 잠금 fd 는 수신 스레드와 워커가
+ * 아직 쓰고 있을 수 있으므로 그대로 둔다. 잠금은 _exit 때 풀린다.
+ */
+void tp_server_abort(void)
+{
+    if (!atomic_load(&srv_opened)) return;
+    watch_stop(&srv_watch);
+    msgctl(srv_req_q, IPC_RMID, NULL);
+    msgctl(srv_resp_q, IPC_RMID, NULL);
+    char lp[PATH_LEN];
+    lock_path(lp);
+    unlink(lp);
+}
+
 /* ================================================================
  * 클라이언트 쪽
  * ================================================================ */
@@ -706,6 +722,17 @@ ssize_t tp_recv_resp(msg_hdr_t *hdr, void *payload, size_t cap)
         }
         if (got == hdr->payload_len) return (ssize_t)got;
     }
+}
+
+/*
+ * 강제 종료 직전 (transport.h). 감시 스레드만 거둔다: 서버가 죽은 것을 보고 남은 큐를 지우던 중이면 끝까지 지운다.
+ * 버퍼와 잠금 fd 는 막혀 있는 송수신 스레드가 쓰고 있어 그대로 둔다. 받지 않은 응답은 _exit 로 이 클라이언트의
+ * 잠금이 풀린 것을 서버의 감시 스레드가 보고 큐에서 꺼내 버린다 (kill -9 된 클라이언트와 같은 경로).
+ */
+void tp_client_abort(void)
+{
+    if (!cli_opened) return;
+    watch_stop(&cli_watch);
 }
 
 void tp_client_close(void)

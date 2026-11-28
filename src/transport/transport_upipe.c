@@ -333,6 +333,9 @@ void tp_server_close(void)
     srv_opened = 0;
 }
 
+/* 강제 종료 직전 (transport.h). 이름 있는 자원이 없다. fd 는 _exit 때 커널이 닫는다 */
+void tp_server_abort(void) { }
+
 /* ================================================================
  * 클라이언트 쪽
  * ================================================================ */
@@ -386,3 +389,6 @@ void tp_client_close(void)
     close_fd(&cli_lock_fd);
     cli_opened = 0;
 }
+
+/* 강제 종료 직전 (transport.h). 이름 있는 자원이 없다. fd 는 _exit 때 커널이 닫는다 */
+void tp_client_abort(void) { }

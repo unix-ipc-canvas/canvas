@@ -554,18 +554,16 @@ void tp_server_wake(void)
         ;                                /* EAGAIN = FIFO 가 차 있다 = 수신 스레드가 막혀 있지 않다 */
 }
 
-void tp_server_close(void)
+/*
+ * 요청 FIFO 와 잠금 파일의 이름을 지워 새 클라이언트가 붙지 못하게 한다. 시작 잠금을 쥐고 지운다: 새 서버가 지울 잠금
+ * 파일을 열어 시작 구간에 들어와 있으면 그 서버가 끝날 때까지 기다리고, 뒤에 들어오는 서버는 지워진 것을 보고 새 잠금
+ * 파일을 만든다. 강제 종료에서도 멈추지 않게 1초까지만 기다린다(시작 구간은 FIFO 몇 개를 만드는 짧은 구간이다).
+ */
+static void server_unlink_names(void)
 {
-    if (!srv_opened) return;
     char rp[PATH_LEN], lp[PATH_LEN];
     req_path(rp);
     lock_path(lp);
-
-    /*
-     * 먼저 이름을 지워 새 클라이언트가 붙지 못하게 한다. 시작 잠금을 쥐고 지운다: 새 서버가 지울 잠금 파일을 열어 시작
-     * 구간에 들어와 있으면 그 서버가 끝날 때까지 기다리고, 뒤에 들어오는 서버는 지워진 것을 보고 새 잠금 파일을 만든다.
-     * 두 번째 신호로 끝날 때도 멈추지 않게 1초까지만 기다린다(시작 구간은 FIFO 몇 개를 만드는 짧은 구간이다).
-     */
     bool held = false;
     for (int k = 0; k < 100 && !held; k++) {
         if (flock(srv_lock_fd, LOCK_EX | LOCK_NB) == 0) held = true;
@@ -574,11 +572,16 @@ void tp_server_close(void)
     unlink(rp);
     unlink(lp);
     if (held) flock(srv_lock_fd, LOCK_UN);
+}
+
+void tp_server_close(void)
+{
+    if (!srv_opened) return;
+    server_unlink_names();
 
     /*
-     * 정상 종료에서는 송신하던 워커가 모두 빠져나온 뒤라 락이 늘 비어 있다(transport.h 의 약속).
-     * 서버가 두 번째 신호로 바로 끝날 때는 멈춘 클라이언트에게 write 하며 락을 쥔 워커가 남아 있을 수 있다.
-     * 그 락을 기다리면 닫기도 함께 멈추므로, 잡히지 않는 번호는 건너뛴다. 곧 _exit 하므로 그 fd 는 커널이 닫는다.
+     * 송신하던 워커가 모두 빠져나온 뒤라 락이 늘 비어 있다(transport.h 의 약속).
+     * 약속을 어기고 락을 쥔 워커가 남아 있어도 닫기가 함께 멈추지 않게, 잡히지 않는 번호는 건너뛴다.
      */
     for (uint32_t i = 0; i < MAX_CLIENTS; i++) {
         if (pthread_mutex_trylock(&srv_resp_mtx[i]) != 0) continue;
@@ -590,6 +593,17 @@ void tp_server_close(void)
     close(srv_wake_fd); srv_wake_fd = -1;
     close(srv_lock_fd); srv_lock_fd = -1;
     srv_opened = 0;
+}
+
+/*
+ * 강제 종료 직전 (transport.h). 이름만 지우고 fd 와 송신 락은 그대로 둔다. 수신 스레드가 요청 FIFO 를 read 하고 있고,
+ * 멈춘 클라이언트에게 write 하며 락을 쥔 워커가 남아 있을 수 있다. 응답 FIFO 의 쓰기 끝은 _exit 때 닫혀
+ * 클라이언트의 수신이 EOF(ECONNRESET)로, 요청 FIFO 의 읽는 쪽이 사라져 클라이언트의 송신이 EPIPE 로 끝난다.
+ */
+void tp_server_abort(void)
+{
+    if (!srv_opened) return;
+    server_unlink_names();
 }
 
 /* ================================================================
@@ -725,6 +739,15 @@ ssize_t tp_recv_resp(msg_hdr_t *hdr, void *payload, size_t cap)
         if (k >= 0) close(k);
     }
     return n;
+}
+
+/* 강제 종료 직전 (transport.h). 내 응답 FIFO 의 이름만 지운다. fd 는 막혀 있는 송수신 스레드가 쓰고 있어 닫지 않는다 */
+void tp_client_abort(void)
+{
+    if (!cli_opened) return;
+    char mp[PATH_LEN];
+    resp_path(mp, cli_id);
+    unlink(mp);
 }
 
 void tp_client_close(void)
