@@ -3,7 +3,7 @@ UNIX시스템프로그래밍 설계과제 - 공유 캔버스 서버
 
 1. 실행 환경
    (모든 측정을 한 측정용 컴퓨터. 측정마다 results/.../bench_env.txt, results/app_env.txt 에 같은 내용이 남는다)
-   - OS / 커널: Ubuntu 26.04.1 LTS / 7.0.0-43-generic
+   - OS / 커널: Ubuntu 26.04.1 LTS / 11/18~11/23 측정 7.0.0-43-generic, 11/29 측정 7.0.0-44-generic
    - gcc: gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
    - CPU / 코어 수 / 메모리: Intel Core 5 120U, 10코어(P코어 2개 + E코어 8개) 12스레드 / 메모리 14GiB
    - 가상화 여부: 없음 (systemd-detect-virt: none). CPU 주파수 관리자 powersave
@@ -41,6 +41,9 @@ UNIX시스템프로그래밍 설계과제 - 공유 캔버스 서버
    클라이언트, 검증기, 벤치마크(bench_*)의 모든 옵션과 기본값은 -h 로 본다. 예: ./bin/client_shm -h
 
 4. 측정 재현
+   제출 tar 에는 git 기록(.git)이 없다. 측정 스크립트(bench.sh, app-bench.sh 와 이를 부르는 exp-stage1.sh,
+   exp-stage2.sh)는 측정한 코드의 커밋을 CSV 에 남기려고 검사하다가 "커밋하지 않은 코드 변경이 있다" 며 멈추므로,
+   tar 에서 다시 잴 때는 먼저 export ALLOW_DIRTY=1 을 실행한다. 이때 CSV 의 commit 칸은 unknown-dirty 가 된다.
    1단계 (IPC 기초 성능, 측정용 컴퓨터에서 다른 무거운 프로그램을 끄고 실행)
      OUT=results/stage1-r20 scripts/bench.sh    반복 20번, 약 32분 -> results/stage1-r20/bench_*.csv, bench_env.txt
      scripts/exp-stage1.sh                      CPU 배치 실험 -> results/exp-cpu1, exp-pbig, exp-pcore, exp-ecore
@@ -79,5 +82,4 @@ UNIX시스템프로그래밍 설계과제 - 공유 캔버스 서버
                           파일이 많다(폴더 248개에 726개). 폴더마다 어느 측정인지(날짜, 커밋, 실행 수)와
                           보고서 어디에 쓰였는지는 results/README.txt 에 있다.
    이 tar 의 Makefile, include/, src/, scripts/ 는 11/29 측정 때의 커밋 60efe4f 와 같다. 그보다 앞선 원자료는
-   그때의 커밋(CSV 의 commit 칸)으로 쟀고, 그 코드는 공개 저장소 https://github.com/unix-ipc-canvas/canvas 에 있다.
-   설계·측정 문서(docs/)와 AI 활용 기록도 공개 저장소에 있다.
+   그때의 커밋(CSV 의 commit 칸)으로 쟀다.
