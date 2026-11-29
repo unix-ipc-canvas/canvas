@@ -56,7 +56,7 @@ exp-stage2.sh)가 측정하면서 쓴 원자료이고, 손으로 고친 값은 �
 
   [2단계 첫 측정과 원인 확인 실험, 11/20, 커밋 5986da6]
   exp-app-servercmp/
-        서버 비교. main 의 서버(main-*, 커밋 5986da6)와 따로 만든 서버(alt-*, 커밋 0ad642b)를 기준 조건·워커 수
+        서버 비교. 함께 쓰던 서버(main-*, 커밋 5986da6)와 따로 만든 서버(alt-*, 커밋 0ad642b)를 기준 조건·워커 수
         실험으로 번갈아 잼(조건마다 6번). 21:04~21:12, 실행 432번, 폴더 12개. 보고서 9.4절(11/20)
   app-1120/
         2단계 첫 측정. CPU 를 고정하지 않음, 반복 20번. 21:12~21:35, 실행 2,340번(실험 7가지의 조건 39개
@@ -104,7 +104,7 @@ exp-stage2.sh)가 측정하면서 쓴 원자료이고, 손으로 고친 값은 �
     조건   64k, 256k, 1m      pipe FIFO 버퍼 크기 (서버 환경 변수 OSP_PIPE_SZ)
            shared, per        shm 요청 링을 함께 쓰기 / 클라이언트마다 (OSP_SHM_REQ_RING)
            def, req, min      shm 링 칸 수 기본 / 요청 링만 최소 / 둘 다 최소 (OSP_SHM_REQ_CHUNKS 등)
-           main, alt          main 의 서버 / 따로 만든 서버
+           main, alt          함께 쓰던 서버 / 따로 만든 서버
     배치   free               CPU 를 고정하지 않음
            pcore              모든 프로세스를 P코어(CPU 0~3)에 고정
     번     번갈아 부른 차례 (1부터)
@@ -115,9 +115,8 @@ exp-stage2.sh)가 측정하면서 쓴 원자료이고, 손으로 고친 값은 �
 4. 다시 만들기와 검사
 
   - 요약표와 그래프는 scripts/plot-bench.py, plot-app.py, compare-bench.py, compare-app.py 가 이 원자료로 만든다
-    (명령은 readme.txt 4절). 만든 요약과 그림은 공개 저장소의 docs/assets/ 에도 있다.
+    (명령은 readme.txt 4절, 결과는 docs/assets/ 아래에 생긴다).
   - make test 의 T-40, T-41 이 원자료를 검사한다(1단계 조합이 다 있는가, 모든 CSV 의 머리글이 같은가).
-  - CSV 의 commit 칸이 그 실행에 쓴 코드다. 이 tar 의 Makefile, include/, src/, scripts/ 는 11/29 측정의 커밋
-    60efe4f 와 같다. 그보다 앞선 측정(11/18~11/23)을 그때의 코드로 다시 재려면 공개 저장소
-    https://github.com/unix-ipc-canvas/canvas 에서 그 커밋을 받는다(0ad642b 는 브랜치 feat/server-stage2 에 있다).
-      git clone https://github.com/unix-ipc-canvas/canvas.git && cd canvas && git checkout 5986da6
+  - CSV 의 commit 칸이 그 실행에 쓴 코드의 커밋이다. 이 tar 의 Makefile, include/, src/, scripts/ 는 11/29 측정의
+    커밋 60efe4f 와 같고, 그보다 앞선 측정(11/18~11/23)은 그때의 커밋으로 쟀다.
+  - tar 에는 git 기록이 없으므로 다시 잴 때는 ALLOW_DIRTY=1 을 준다(readme.txt 4절). 이때 commit 칸은 unknown-dirty 다.
