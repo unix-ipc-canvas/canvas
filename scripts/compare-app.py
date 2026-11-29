@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """2단계 설계 비교 실험(exp-stage2.sh 의 pipesz, shmmem)의 요약표. 원자료에서만 만든다.
 
-    python3 scripts/compare-app.py results/exp-app-pipesz docs/assets/app/exp-app-pipesz 64k
-    python3 scripts/compare-app.py results/exp-app-shmmem docs/assets/app/exp-app-shmmem def
-    python3 scripts/compare-app.py results/exp-pipesz-bench docs/assets/app/exp-pipesz-bench buf65536
+    python3 scripts/compare-app.py results/exp-app-pipesz figs/app/exp-app-pipesz 64k
+    python3 scripts/compare-app.py results/exp-app-shmmem figs/app/exp-app-shmmem def
+    python3 scripts/compare-app.py results/exp-pipesz-bench figs/app/exp-pipesz-bench buf65536
 
 결과 폴더 아래의 <설계>-<배치>-<번> 폴더(예: 1m-pcore-3)를 읽는다. 셋째 인자는 기준으로 삼는 설계 이름이다.
 한 실행은 plot-app.py 와 같이 모은다: 처리량은 요청 수 합 / 가장 긴 elapsed_s, 지연은 클라이언트별 중앙값의 중앙값,

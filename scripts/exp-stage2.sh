@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # 2단계 원인 확인 실험. 측정용 컴퓨터에서만 돌린다. scripts/app-bench.sh 를 조건만 바꿔 부른다.
-# 무엇을 왜 하는지는 docs/measurement/stage2.md 의 "원인 확인 실험" 이 원본이다.
 #
 #   scripts/exp-stage2.sh                     아래 실험을 모두 (약 10분)
 #   EXPS="wsteps pcore" scripts/exp-stage2.sh 일부만
@@ -11,15 +10,15 @@
 #   placement  워커 실험을 돌리며 스레드의 CPU 와 주파수를 표본으로 모음     -> results/exp-app-placement/
 #   ecore-mix  기준·클라이언트 수·DRAW 비율 실험을 E코어에 묶어서            -> results/exp-app-ecore-mix/
 #   pcore-mix  같은 실험을 P코어에 묶어서                                  -> results/exp-app-pcore-mix/
-#   pipesz     설계 개선(T6). pipe 의 요청 종류별·기준 실험을 FIFO 버퍼 기본(64KB)과 1MB(OSP_PIPE_SZ)로,
+#   pipesz     설계 개선. pipe 의 요청 종류별·기준 실험을 FIFO 버퍼 기본(64KB)과 1MB(OSP_PIPE_SZ)로,
 #              묶지 않은 것과 P코어에 묶은 것 각각 번갈아            -> results/exp-app-pipesz/<버퍼>-<배치>-<번>/
-#   shmmem     메모리 절감(N-5, T6). shm 의 클라이언트 수·요청 종류별 실험을 링 기본(요청 4개·응답 2개 분량),
+#   shmmem     메모리 절감(N-5). shm 의 클라이언트 수·요청 종류별 실험을 링 기본(요청 4개·응답 2개 분량),
 #              요청 링만 최소(가장 큰 메시지 1개, 257칸), 둘 다 최소로, 묶지 않은 것과 P코어에 묶은 것 각각 번갈아
 #                                                                          -> results/exp-app-shmmem/<링>-<배치>-<번>/
 #   pipesz2    pipesz 교차 확인. 1MB 응답에서 버퍼 1MB 가 오히려 느린 결과를 버퍼 256KB 를 더해 다시 본다.
 #              응용은 요청 종류별 실험(3번 번갈아 조건마다 6번)    -> results/exp-app-pipesz2/<버퍼>-<배치>-<번>/
 #              1단계 echo 벤치(bench_pipe, 256KB·1MB, -f 1·16, 5번 번갈아) -> results/exp-pipesz-bench/bench_pipe.csv
-#   shmring    설계 개선(T7). shm 요청 링을 하나로 함께 쓰는 것(기본)과 클라이언트별 링(OSP_SHM_REQ_RING=per)을
+#   shmring    설계 개선. shm 요청 링을 하나로 함께 쓰는 것(기본)과 클라이언트별 링(OSP_SHM_REQ_RING=per)을
 #              클라이언트 수·DRAW 비율 실험으로, 묶지 않은 것과 P코어에 묶은 것 각각 번갈아 (3번, 조건마다 6번, 약 25분)
 #                                                                          -> results/exp-app-shmring/<링>-<배치>-<번>/
 #   ipcrank    shmring 뒤 IPC 순위 다시 보기. 기준·클라이언트 수 실험을 pipe·mq·shm(공유 링)과 shm(클라이언트별 링)으로
@@ -27,11 +26,11 @@
 #                                     -> results/exp-app-ipcrank/<all|per>-<배치>-<번>/ (all 은 세 IPC, per 는 shm)
 #   pipeszb    pipesz2 의 echo 벤치를 다른 세션에서 같은 명령으로 다시 (재현 확인, 약 5분)
 #                                                                    -> results/exp-pipesz-bench2/bench_pipe.csv
-#   pipelock   원인 확인(T8). pipe 의 긴 꼬리가 송신 잠금(fcntl)의 불공정 때문인지. bench_pipe 를 송신 잠금 기록
+#   pipelock   원인 확인. pipe 의 긴 꼬리가 송신 잠금(fcntl)의 불공정 때문인지. bench_pipe 를 송신 잠금 기록
 #              (OSP_PIPE_LOCKLOG)과 함께 클라이언트 1·2·4·8, 크기 4KB·64KB·1MB, -f 16, 워밍업 없이(-w 0, 모든 잠금이
 #              측정 구간 안) 5번 (약 5분)
 #                                    -> results/exp-pipe-lockwait/c<클라이언트>-s<크기>-r<번>/lw.*, bench_pipe.csv
-#   pipecpu    원인 확인(T9). 버퍼 1MB 에서 1MB 메시지가 느려지는 것이 쓰기·읽기가 겹치지 못해서인지.
+#   pipecpu    원인 확인. 버퍼 1MB 에서 1MB 메시지가 느려지는 것이 쓰기·읽기가 겹치지 못해서인지.
 #              bench_pipe 를 CPU 하나(겹칠 수 없음)와 P코어 4개에서 버퍼 64KB·256KB·1MB × 메시지 64KB·256KB·1MB
 #              × -f 1·16 으로 5번 번갈아 (약 10분)                          -> results/exp-pipecpu/bench_pipe.csv
 #   pipesz30·shmring30·shmmem30  재측정(11/28~). 1차 본 측정의 흔들림(CPU 를 묶지 않아 18~64%)을 없애려고 설계 개선 전후를
@@ -76,7 +75,7 @@ for e in $EXPS; do
             done ;;
         pipesz2)
             make -s >/dev/null || { rc=1; continue; }
-            B=results/exp-pipesz-bench; mkdir -p $B; c=$(git rev-parse --short HEAD)
+            B=results/exp-pipesz-bench; mkdir -p $B
             for k in 1 2 3 4 5; do
                 for p in free pcore; do
                     pin=""; [ "$p" = pcore ] && pin="taskset -c 0-3"
@@ -84,7 +83,7 @@ for e in $EXPS; do
                         if [ $sz = 65536 ]; then pre="env -u OSP_PIPE_SZ"; else pre="env OSP_PIPE_SZ=$sz"; fi
                         for s in 262144 1048576; do
                             for fl in 1 16; do
-                                $pre $pin ./bin/bench_pipe -c 1 -s $s -n 2000 -f $fl -e buf$sz-$p -r $k -o $B/bench_pipe.csv -C $c || rc=1
+                                $pre $pin ./bin/bench_pipe -c 1 -s $s -n 2000 -f $fl -e buf$sz-$p -r $k -o $B/bench_pipe.csv || rc=1
                             done
                         done
                     done
@@ -135,7 +134,7 @@ for e in $EXPS; do
             done ;;
         pipeszb)
             make -s >/dev/null || { rc=1; continue; }
-            B=results/exp-pipesz-bench2; mkdir -p $B; c=$(git rev-parse --short HEAD)
+            B=results/exp-pipesz-bench2; mkdir -p $B
             for k in 1 2 3 4 5; do
                 for p in free pcore; do
                     pin=""; [ "$p" = pcore ] && pin="taskset -c 0-3"
@@ -143,7 +142,7 @@ for e in $EXPS; do
                         if [ $sz = 65536 ]; then pre="env -u OSP_PIPE_SZ"; else pre="env OSP_PIPE_SZ=$sz"; fi
                         for s in 262144 1048576; do
                             for fl in 1 16; do
-                                $pre $pin ./bin/bench_pipe -c 1 -s $s -n 2000 -f $fl -e buf$sz-$p -r $k -o $B/bench_pipe.csv -C $c || rc=1
+                                $pre $pin ./bin/bench_pipe -c 1 -s $s -n 2000 -f $fl -e buf$sz-$p -r $k -o $B/bench_pipe.csv || rc=1
                             done
                         done
                     done
@@ -151,20 +150,20 @@ for e in $EXPS; do
             done ;;
         pipelock)
             make -s >/dev/null || { rc=1; continue; }
-            B=results/exp-pipe-lockwait; mkdir -p $B; c=$(git rev-parse --short HEAD)
+            B=results/exp-pipe-lockwait; mkdir -p $B
             for k in 1 2 3 4 5; do
                 for s in 4097 65536 1048576; do
                     for n in 1 2 4 8; do
                         d=$B/c$n-s$s-r$k; mkdir -p $d
                         OSP_PIPE_LOCKLOG=$d/lw ./bin/bench_pipe -c $n -s $s -n 4000 -w 0 -f 16 -e lw-c$n-s$s -r $k \
-                            -o $B/bench_pipe.csv -C $c || rc=1
+                            -o $B/bench_pipe.csv || rc=1
                     done
                 done
             done
-            python3 scripts/pipe-experiments.py lock $B docs/assets/bench/exp-pipelock.md >/dev/null || rc=1 ;;
+            mkdir -p figs/bench; python3 scripts/pipe-experiments.py lock $B figs/bench/exp-pipelock.md >/dev/null || rc=1 ;;
         pipecpu)
             make -s >/dev/null || { rc=1; continue; }
-            B=results/exp-pipecpu; mkdir -p $B; c=$(git rev-parse --short HEAD)
+            B=results/exp-pipecpu; mkdir -p $B
             for k in 1 2 3 4 5; do
                 for p in one pcore; do
                     pin="taskset -c 0"; [ "$p" = pcore ] && pin="taskset -c 0-3"
@@ -172,13 +171,13 @@ for e in $EXPS; do
                         if [ $sz = 65536 ]; then pre="env -u OSP_PIPE_SZ"; else pre="env OSP_PIPE_SZ=$sz"; fi
                         for s in 65536 262144 1048576; do
                             for fl in 1 16; do
-                                $pre $pin ./bin/bench_pipe -c 1 -s $s -n 2000 -f $fl -e cpu-$p-buf$sz -r $k -o $B/bench_pipe.csv -C $c || rc=1
+                                $pre $pin ./bin/bench_pipe -c 1 -s $s -n 2000 -f $fl -e cpu-$p-buf$sz -r $k -o $B/bench_pipe.csv || rc=1
                             done
                         done
                     done
                 done
             done
-            python3 scripts/pipe-experiments.py cpu $B/bench_pipe.csv docs/assets/bench/exp-pipecpu.md >/dev/null || rc=1 ;;
+            mkdir -p figs/bench; python3 scripts/pipe-experiments.py cpu $B/bench_pipe.csv figs/bench/exp-pipecpu.md >/dev/null || rc=1 ;;
         pipesz30|shmring30|shmmem30)
             # 앞뒤를 번갈아 재고, 짝수 번째에는 순서를 뒤집어 시간에 따라 바뀌는 조건이 한쪽에 몰리지 않게 한다
             case $e in pipesz30) vs="64k 1m" ;; shmring30) vs="shared per" ;; shmmem30) vs="def req" ;; esac

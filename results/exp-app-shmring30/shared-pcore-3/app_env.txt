@@ -1,104 +1,17 @@
-# scripts/app-bench.sh 가 측정을 시작할 때 기록한 환경
+# scripts/app-bench.sh 가 측정을 시작할 때 기록한 조건
 date: 2026-11-29T02:57:09+09:00
-commit: 60efe4f
 reps: 1, ipcs: pipe mq shm, experiments: base clients, workers: 1 2 4 8
 
-## lscpu
-CPU(s):                                  12
-Model name:                              Intel(R) Core(TM) 5 120U
-Thread(s) per core:                      2
-Core(s) per socket:                      10
-Socket(s):                               1
-CPU(s) scaling MHz:                      43%
-CPU max MHz:                             5000.0000
-CPU min MHz:                             400.0000
-
-## free -h
-               total        used        free      shared  buff/cache   available
-Mem:            15Gi       6.6Gi       2.5Gi       2.6Gi       9.0Gi       8.7Gi
-
-## os
-Ubuntu 26.04.1 LTS
-7.0.0-44-generic
-
-## gcc
-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
-
-## virtualization
-none
-
-## cpufreq governor
-     12 powersave
-
 ## CPU 배치 (taskset 으로 묶었는지)
-pid 3789630's current affinity list: 0-3
+0-3
 
 ## IPC 한도
 msgmax: 8192
 msgmnb: 16384
 PIPE_BUF: 4096
 pipe-max-size: 1048576
-ulimit -n: 524288
 
 ## 전송 계층 환경 변수 (OSP_*, 설계 개선 실험)
 (없음)
 
-## 측정 시작 때 전원과 주파수
-ADP1: 어댑터 online=1
-BAT1: 배터리 100% Not charging
-cpu0 현재 주파수: 2052 MHz
-cpu1 현재 주파수: 2338 MHz
-cpu2 현재 주파수: 2942 MHz
-cpu3 현재 주파수: 3468 MHz
-
-## 측정 시작 때 CPU 를 쓰는 프로세스
- 02:57:09 up 1 day,  6:46,  1 user,  load average: 2.82, 2.26, 3.02
-top - 02:57:10 up 1 day,  6:46,  1 user,  load average: 2.76, 2.26, 3.02
-Tasks: 412 total,   1 running, 411 sleeping,   0 stopped,   0 zombie
-%Cpu(s):  5.0 us,  1.5 sy,  0.0 ni, 93.5 id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st 
-MiB Mem :  15668.7 total,   2581.6 free,   6788.1 used,   9266.3 buff/cache     
-MiB Swap:   4096.0 total,   2816.8 free,   1279.2 used.   8880.6 avail Mem 
-    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
-   8132 movingg+  20   0   53.0g  75064  67096 S  38.6   0.5 176:44.64 claude-desktop
-   8454 movingg+  20   0 1454.1g   1.2g 157024 S  20.8   8.2 169:40.67 claude-desktop
-   4598 movingg+  20   0 9487860 221864 107012 S  12.9   1.4  91:22.26 gnome-shell
-  40067 movingg+  20   0 5819480   1.4g   1.4g S  10.9   9.3 145:29.04 qemu-system-x86
-   8070 movingg+  20   0 1448.7g 283248 120356 S   3.0   1.8  31:03.90 claude-desktop
-3789856 movingg+  20   0    7776   5776   3692 R   2.0   0.0   0:00.03 top
- 494601 movingg+  20   0 2490072 282464 154776 S   1.0   1.8   9:20.13 ptyxis
-3598951 root       0 -20       0      0      0 I   1.0   0.0   0:02.30 kworker/u49:1-i915_flip
-3762099 root      20   0       0      0      0 I   1.0   0.0   0:00.54 kworker/7:0-i915-unordered
-3776440 root      20   0       0      0      0 I   1.0   0.0   0:00.01 kworker/5:0-mm_percpu_wq
-3783364 root      20   0       0      0      0 I   1.0   0.0   0:00.30 kworker/u48:3-flush-259:0
-      1 root      20   0   27192  14840   9340 S   0.0   0.1   0:14.41 systemd
-
 ## 측정 끝: 2026-11-29T02:57:18+09:00, 8초, 실행 18 번, 실패 0 번
-
-## 측정 끝 때 전원과 주파수
-ADP1: 어댑터 online=1
-BAT1: 배터리 100% Not charging
-cpu0 현재 주파수: 1395 MHz
-cpu1 현재 주파수: 674 MHz
-cpu2 현재 주파수: 2600 MHz
-cpu3 현재 주파수: 3125 MHz
-
-## 측정 끝 때 CPU 를 쓰는 프로세스
- 02:57:18 up 1 day,  6:47,  1 user,  load average: 2.62, 2.23, 3.01
-top - 02:57:19 up 1 day,  6:47,  1 user,  load average: 2.49, 2.21, 3.00
-Tasks: 412 total,   1 running, 411 sleeping,   0 stopped,   0 zombie
-%Cpu(s):  4.9 us,  2.5 sy,  0.0 ni, 92.6 id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st 
-MiB Mem :  15668.7 total,   2618.5 free,   6751.1 used,   9267.5 buff/cache     
-MiB Swap:   4096.0 total,   2816.8 free,   1279.2 used.   8917.6 avail Mem 
-    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
-   8132 movingg+  20   0   53.0g  76228  67096 S  37.3   0.5 176:46.86 claude-desktop
-   8454 movingg+  20   0 1454.1g   1.2g 157024 S  17.6   8.2 169:41.65 claude-desktop
-   8070 movingg+  20   0 1448.7g 284312 120356 S  11.8   1.8  31:04.14 claude-desktop
-   4598 movingg+  20   0 9487924 221952 107012 S  10.8   1.4  91:22.95 gnome-shell
-  40067 movingg+  20   0 5819480   1.4g   1.4g S   9.8   9.3 145:29.53 qemu-system-x86
- 494601 movingg+  20   0 2490072 282464 154776 S   2.9   1.8   9:20.26 ptyxis
-3790705 movingg+  20   0    7776   5768   3680 R   2.0   0.0   0:00.04 top
-   8769 movingg+  20   0   12.2g 132440  28900 S   1.0   0.8   1:55.68 node
-   9395 movingg+  20   0 5723764 169440  27876 S   1.0   1.1  10:21.34 claude
-3598951 root       0 -20       0      0      0 I   1.0   0.0   0:02.33 kworker/u49:1-i915_flip
-3782445 root      20   0       0      0      0 I   1.0   0.0   0:00.39 kworker/u48:0-events_unbound
-      1 root      20   0   27192  14840   9340 S   0.0   0.1   0:14.41 systemd

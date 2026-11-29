@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pipe 원인 확인 실험(T8, T9)의 요약표를 만든다. matplotlib 없이 돈다. 손으로 고치지 않는다.
+"""pipe 원인 확인 실험(exp-stage2.sh 의 pipelock, pipecpu)의 요약표를 만든다. matplotlib 없이 돈다. 손으로 고치지 않는다.
 
     python3 scripts/pipe-experiments.py lock results/exp-pipe-lockwait 출력.md
     python3 scripts/pipe-experiments.py cpu  results/exp-pipecpu/bench_pipe.csv 출력.md

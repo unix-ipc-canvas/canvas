@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # 전송 계층 시험. 세 IPC 버전에 같은 시나리오를 돌린다. make test 의 T-04 가 부른다.
-# 항목과 판정 기준의 원본은 docs/verification/README.md 다.
 #
 #   scripts/test-transport.sh            bin/tptest_* 가 있는 IPC 모두
 #   scripts/test-transport.sh shm mq     고른 IPC 만
@@ -109,7 +108,7 @@ run_ipc() {
     wait "$H"
 
     # [D] 1MB 응답을 받던 클라이언트를 kill -9. 다른 클라이언트와 같은 번호의 새 클라이언트는 영향을 받지 않는다.
-    #     요청은 작게(snap) 보낸다. pipe 버전은 큰 요청을 쓰던 클라이언트가 죽으면 요청 FIFO 가 깨지는 한계가 있다(설계 명세).
+    #     요청은 작게(snap) 보낸다. pipe 버전은 큰 요청을 쓰던 클라이언트가 죽으면 요청 FIFO 가 깨지는 한계가 있다.
     client_bg snap 5 1048576 100000 4; local K=$CL
     client_bg snap 6 65536 3000 4; local O=$CL
     sleep 0.7

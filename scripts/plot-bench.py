@@ -2,7 +2,7 @@
 """1단계 결과 그래프와 요약표. results/bench_*.csv 에서만 만든다.
 
     python3 scripts/plot-bench.py [결과폴더] [그림폴더]
-    기본: results/  docs/assets/bench/
+    기본: results/  figs/bench/
 
 같은 조건을 여러 번 잰 값은 실행마다의 값(평균, 중앙값, 상위 99%, 최대, 처리량)의 중앙값으로 그린다.
 요약표는 그림 폴더의 summary.md 에 쓴다. 손으로 고치지 않는다.
@@ -19,7 +19,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
 
 RES = sys.argv[1] if len(sys.argv) > 1 else 'results'
-FIG = sys.argv[2] if len(sys.argv) > 2 else 'docs/assets/bench'
+FIG = sys.argv[2] if len(sys.argv) > 2 else 'figs/bench'
 IPCS = ['pipe', 'upipe', 'mq', 'shm']          # 그래프와 표에 그리는 순서
 RANKED = ['pipe', 'mq', 'shm']                 # 순위는 과제의 세 IPC 로만 매긴다. upipe(익명 pipe)는 FIFO 와 비교하는 대조군
 COLOR = {'pipe': '#2563eb', 'upipe': '#7c3aed', 'mq': '#d97706', 'shm': '#059669'}
@@ -246,9 +246,9 @@ w(f'`scripts/plot-bench.py` 가 `{RES}/bench_*.csv` 에서 만든 파일이다. 
 
 env = os.path.join(RES, 'bench_env.txt')
 if os.path.exists(env):
-    keep = ('date:', 'commit:', 'reps:', 'Model name', 'CPU(s):', 'Thread(s) per core', 'Core(s) per socket', 'Mem:')
+    keep = ('date:', 'reps:')
     lines = [l.rstrip() for l in open(env, encoding='utf-8') if l.startswith(keep)]
-    w(f'측정 환경 (`{RES}/bench_env.txt` 에서 일부)\n')
+    w(f'측정 조건 (`{RES}/bench_env.txt` 에서 일부)\n')
     w('```text\n' + '\n'.join(lines) + '\n```\n')
 
 if clock:

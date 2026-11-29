@@ -1,7 +1,7 @@
 /*
  * transport.h - 전송 계층 인터페이스 (IPC 버전마다 하나씩 구현)
  *
- * 11/18 확정 (#4). 바꿀 때는 owner 가 승인한 PR 로만 바꾼다 (docs/CONTRIBUTING.md 의 PR 절).
+ * 11/18 확정. 세 IPC 버전과 공통 코드가 함께 쓰므로 함부로 바꾸지 않는다.
  *
  * 서버, 클라이언트, 1단계 벤치마크는 이 함수들만 부른다. 어떤 IPC 인지는 링크할 때 정해진다.
  *   src/transport/transport_pipe.c   FIFO (이름 있는 pipe)

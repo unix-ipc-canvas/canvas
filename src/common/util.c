@@ -1,7 +1,5 @@
 /*
  * util.c - 측정 도우미 (시각, 통계, 자원 사용량, 결과 CSV)
- *
- * 측정 방법의 원본은 docs/measurement/README.md 다.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -133,7 +131,7 @@ const char *err_str(int e, char *buf, size_t len)
 
 void csv_row_init(csv_row_t *r)
 {
-    r->stage = r->ipc = r->role = r->experiment = r->commit = r->lock = NULL;
+    r->stage = r->ipc = r->role = r->experiment = r->lock = NULL;
     r->run = -1;
     r->msg_size = r->clients = r->inflight = r->workers = r->tile = -1;
     r->draw_pct = r->rect = r->snap = -1;
@@ -173,7 +171,7 @@ int csv_append(const char *path, const csv_row_t *r)
 {
     line_t l = { .len = 0 };
     put(&l, r->stage);      put(&l, r->ipc);        put(&l, r->role);
-    put(&l, r->experiment); put(&l, r->commit);     put_long(&l, r->run);
+    put(&l, r->experiment); put_long(&l, r->run);
     put_long(&l, r->msg_size); put_long(&l, r->clients); put_long(&l, r->inflight);
     put_long(&l, r->workers);  put(&l, r->lock);    put_long(&l, r->tile);
     put_long(&l, r->draw_pct); put_long(&l, r->rect); put_long(&l, r->snap);

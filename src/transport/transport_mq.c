@@ -1,7 +1,7 @@
 /*
  * transport_mq.c - System V message queue 로 구현한 전송 계층
  *
- * 채널 (docs/design/README.md#채널)
+ * 채널
  *   요청 채널  key IPC_KEY(0) 큐 1개     모든 클라이언트 → 서버 (N:1)
  *   응답 채널  key IPC_KEY(1) 큐 1개     서버 → 클라이언트. mtype = client_id + 1 로 받는 쪽을 나눈다
  *   잠금 파일  /tmp/osproject_<팀>_mq.lock  서버와 클라이언트가 살아 있는지 알리는 표시

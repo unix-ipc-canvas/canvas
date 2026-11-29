@@ -66,7 +66,6 @@ typedef struct {
     const char *exp;        /* -e 실험 이름 */
     long        run;        /* -r 반복 번호 */
     const char *out;        /* -o 결과 CSV */
-    const char *commit;     /* -C 측정한 커밋 */
     bool        verify;     /* -V 모든 응답의 내용을 검사 (시험용, 측정에 쓰지 않는다) */
     bool        clock_mode; /* -K clock_gettime 비용만 잰다 */
 } cfg_t;
@@ -657,7 +656,6 @@ static void fill_common(csv_row_t *row, const cfg_t *cfg, const char *role)
     row->ipc = tp_name();
     row->role = role;
     row->experiment = cfg->exp;
-    row->commit = cfg->commit;
     row->run = cfg->run;
     row->msg_size = (long)cfg->size;
     row->clients = cfg->clients;
@@ -916,7 +914,6 @@ static int run_clock(const cfg_t *cfg)
     row.stage = "bench";
     row.role = "client";
     row.experiment = "clock";
-    row.commit = cfg->commit;
     row.run = cfg->run;
     row.n = (long)cfg->n;
     row.lat_mean_us = st.mean / 1e3;
@@ -939,7 +936,7 @@ static void usage(const char *prog)
 {
     fprintf(stderr,
             "사용법: %s [-c 클라이언트수] [-s 바이트] [-n 잴수] [-w 워밍업] [-f 동시요청] [-e 실험] [-r 반복]\n"
-            "          [-o 결과.csv] [-C 커밋] [-V] [-K]\n"
+            "          [-o 결과.csv] [-V] [-K]\n"
             "  -c N   동시 클라이언트 수 (1~%u, 기본 1)\n"
             "  -s B   메시지 payload 바이트 (0~%u, 기본 64)\n"
             "  -n N   잴 메시지 수, 모든 클라이언트 합 (기본 10000)\n"
@@ -948,7 +945,6 @@ static void usage(const char *prog)
             "  -e S   실험 이름 (기본 latency 또는 throughput)\n"
             "  -r N   반복 번호 (기본 1)\n"
             "  -o F   결과 CSV 에 두 줄(client, server)을 덧붙인다\n"
-            "  -C S   측정한 커밋 (기본: 환경 변수 BENCH_COMMIT)\n"
             "  -V     모든 응답의 내용을 검사한다 (시험용)\n"
             "  -K     clock_gettime 비용만 잰다 (-n 개 표본)\n",
             prog, MAX_CLIENTS, MAX_PAYLOAD);
@@ -968,12 +964,12 @@ int main(int argc, char **argv)
 {
     cfg_t cfg = {
         .clients = 1, .size = 64, .n = 10000, .warm = 100, .inflight = 1,
-        .exp = NULL, .run = 1, .out = NULL, .commit = getenv("BENCH_COMMIT"),
+        .exp = NULL, .run = 1, .out = NULL,
         .verify = false, .clock_mode = false,
     };
     uint64_t v;
     int opt;
-    while ((opt = getopt(argc, argv, "c:s:n:w:f:e:r:o:C:VKh")) != -1) {
+    while ((opt = getopt(argc, argv, "c:s:n:w:f:e:r:o:VKh")) != -1) {
         switch (opt) {
         case 'c': if (parse_u64(optarg, &v) < 0 || v < 1 || v > MAX_CLIENTS) goto bad; cfg.clients = (unsigned)v; break;
         case 's': if (parse_u64(optarg, &v) < 0 || v > MAX_PAYLOAD) goto bad; cfg.size = (size_t)v; break;
@@ -983,7 +979,6 @@ int main(int argc, char **argv)
         case 'e': cfg.exp = optarg; break;
         case 'r': if (parse_u64(optarg, &v) < 0 || v > 1000000) goto bad; cfg.run = (long)v; break;
         case 'o': cfg.out = optarg; break;
-        case 'C': cfg.commit = optarg; break;
         case 'V': cfg.verify = true; break;
         case 'K': cfg.clock_mode = true; break;
         case 'h': usage(argv[0]); return 0;

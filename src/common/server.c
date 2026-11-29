@@ -4,23 +4,23 @@
  * 클라이언트들의 DRAW, SNAPSHOT, STATS 요청을 받아 하나의 캔버스(canvas.c)에 처리하고 응답한다.
  * 어떤 IPC 인지는 링크된 전송 계층(src/transport/)이 정한다. 이 파일은 transport.h 의 함수만 부른다.
  *
- * 스레드 (설계 명세의 스레드 표, 과제 조건: 프로세스마다 3개 이상)
+ * 스레드 (과제 조건: 프로세스마다 3개 이상)
  *   main    옵션, 캔버스와 채널 만들기, 스레드 만들기와 거두기, 끝날 때 PGM 저장·체크섬 출력·tp_server_close
  *   recv    tp_recv_req 로 요청을 받아 t_recv 를 찍고 작업 큐에 넣는다. -d 이면 큐 없이 직접 처리한다
  *   worker  큐에서 꺼내 t_deq 를 찍고, 락 안에서 그리거나 응답 버퍼로 복사만 한 뒤 락 밖에서 응답을 보낸다 (-w 개)
  *   admin   SIGINT·SIGTERM 을 sigwait 로 받아 tp_server_wake 로 수신 스레드를 깨운다
  *
- * 작업 큐 (설계 명세의 공유 자원 표)
+ * 작업 큐 (공유 자원)
  *   QUEUE_CAP 칸의 원형 버퍼 + mutex 1개 + 조건변수 2개(비지 않음, 가득 차지 않음).
  *   가득 차면 수신 스레드가 기다리므로 요청이 서버 안에 무한히 쌓이지 않는다.
  *   수신 스레드가 끝나면 큐를 닫는다. 워커는 남은 요청을 모두 처리한 뒤 끝난다.
  *
- * 측정 (docs/measurement/README.md 의 타임스탬프 위치)
+ * 측정 (타임스탬프 위치)
  *   t_recv = tp_recv_req 가 돌아온 직후, t_deq = 큐에서 꺼낸 직후, t_lock = canvas.c 가 락을 모두 잡은 직후,
  *   t_send = tp_send_resp 호출 직전. 락이 필요 없는 요청(HELLO, STATS, 오류)은 t_lock 을 꺼낸 뒤 바로 찍는다.
  *   요청을 처리하는 경로에는 출력과 malloc 이 없다. 응답 버퍼는 워커마다 MAX_PAYLOAD 크기로 시작할 때 잡는다.
  *
- * 끝내기 (설계 명세의 종료와 자원 정리)
+ * 끝내기 (종료와 자원 정리)
  *   admin 이 신호를 받음 → tp_server_wake → recv 가 ECANCELED 로 빠져나오며 큐를 닫음 → 워커가 큐를 비우고 끝남
  *   → main 이 PGM 저장과 체크섬 출력 → tp_server_close.
  *   스레드가 복구할 수 없는 오류를 만나면 오류를 적고 begin_stop 으로 같은 길을 시작한다(종료 코드 1).
@@ -91,7 +91,7 @@ static struct {
     uint32_t         tile;
     bool             direct;
     const char      *pgm;
-    const char      *csv, *exp, *commit;    /* -O, -e, -C */
+    const char      *csv, *exp;            /* -O, -e */
     long             run;           /* -R */
     canvas_t        *cv;
     uint8_t        **buf;           /* 워커마다(-d 이면 수신 스레드 하나) MAX_PAYLOAD 응답 버퍼 */
@@ -353,7 +353,7 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage: server_%s [-w 워커수] [-l global|tile|tile-rw|none] [-t 타일] [-d] [-p PGM경로]\n"
-            "       [-O CSV -e 실험 -R 반복 -C 커밋]   끝날 때 서버 자원 사용량을 CSV 에 한 줄 (커밋 기본: BENCH_COMMIT)\n", tp_name());
+            "       [-O CSV -e 실험 -R 반복]   끝날 때 서버 자원 사용량을 CSV 에 한 줄\n", tp_name());
 }
 
 static bool parse_uint(const char *s, unsigned long lo, unsigned long hi, unsigned long *out)
@@ -385,11 +385,10 @@ int main(int argc, char **argv)
     S.tile = TILE_DEFAULT;
     S.pgm = pgm_default;
     S.run = 1;
-    S.commit = getenv("BENCH_COMMIT");
 
     int opt;
     unsigned long v;
-    while ((opt = getopt(argc, argv, "w:l:t:dp:O:e:R:C:h")) != -1) {
+    while ((opt = getopt(argc, argv, "w:l:t:dp:O:e:R:h")) != -1) {
         switch (opt) {
         case 'w':
             if (!parse_uint(optarg, 1, MAX_WORKERS, &v)) {
@@ -422,7 +421,6 @@ int main(int argc, char **argv)
             }
             S.run = (long)v;
             break;
-        case 'C': S.commit = optarg; break;
         case 'h': usage(); return 0;
         default: usage(); return 1;
         }
@@ -485,7 +483,7 @@ int main(int argc, char **argv)
     uint64_t t_stop = now_ns();
 
     /*
-     * 송수신하던 스레드가 모두 끝났다. PGM 저장과 체크섬 출력 → tp_server_close (설계 명세의 종료 순서).
+     * 송수신하던 스레드가 모두 끝났다. PGM 저장과 체크섬 출력 → tp_server_close 순서로 끝낸다.
      * close_mtx 를 쥐고 하므로 그사이 두 번째 신호가 와도 admin 은 기다렸다가 아무것도 하지 않는다.
      */
     pthread_mutex_lock(&S.close_mtx);
@@ -518,7 +516,6 @@ int main(int argc, char **argv)
         row.ipc = tp_name();
         row.role = "server";
         row.experiment = S.exp;
-        row.commit = S.commit;
         row.run = S.run;
         row.clients = __builtin_popcount(atomic_load(&S.seen));
         row.workers = S.direct ? 0 : (long)S.workers;

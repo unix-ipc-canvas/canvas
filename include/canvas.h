@@ -1,10 +1,9 @@
 /*
  * canvas.h - 캔버스 모듈 (서버와 검증기가 함께 쓴다)
  *
- * 서버 담당이 canvas.c 를 구현하면서 함수 선언을 이 파일에 더한다. proto.h, transport.h 와 달리
- * owner 승인 없이 담당이 바꾼다.
+ * 서버 담당이 canvas.c 를 구현하면서 함수 선언을 이 파일에 더한다.
  *
- * 타일은 락의 단위다. 타일 한 변은 서버 실행 옵션(-t)으로 정한다 (요구사항 C-9: 설계 선택은 실행 옵션).
+ * 타일은 락의 단위다. 타일 한 변은 서버 실행 옵션(-t)으로 정한다 (설계 선택은 코드를 고치지 않고 실행 옵션으로 바꾼다).
  * 다시 빌드하지 않고 잠금 분할도를 바꿔 잴 수 있다. 여기에는 기본값, 허용 범위, 타일 번호 계산만 둔다.
  */
 #ifndef CANVAS_MODULE_H   /* CANVAS_H 는 proto.h 의 캔버스 높이라서 다른 이름을 쓴다 */
@@ -77,7 +76,7 @@ int canvas_draw(canvas_t *c, const draw_req_t *d, uint64_t *t_lock);
 
 /*
  * SNAPSHOT: 영역을 out 에 행 순서대로 w × h 바이트 복사한다 (요구사항 F-3).
- * 락은 복사하는 동안만 쥔다. 응답은 락을 놓은 뒤 보낸다 (설계 명세의 "락을 쥔 채 전송").
+ * 락은 복사하는 동안만 쥔다. 응답은 락을 놓은 뒤 보낸다(락을 쥔 채 전송하지 않는다).
  * out 은 w × h 바이트 이상이어야 한다. t_lock 과 오류는 canvas_draw 와 같다.
  */
 int canvas_snapshot(canvas_t *c, const snap_req_t *s, void *out, uint64_t *t_lock);

@@ -1,7 +1,7 @@
 /*
  * transport_shm.c - System V shared memory + semaphore 로 구현한 전송 계층
  *
- * 채널 (docs/design/README.md#채널)
+ * 채널
  *   요청 채널  shm key IPC_KEY(2) 의 링 버퍼 1개, 세마포어 집합 key IPC_KEY(4)     모든 클라이언트 → 서버 (N:1)
  *   응답 채널  shm key IPC_KEY(3) 의 링 버퍼 MAX_CLIENTS 개 (클라이언트마다 1개),
  *             세마포어 집합 key IPC_KEY(5)                                     서버 → 클라이언트 id

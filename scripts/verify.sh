@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 검증 스크립트. 항목과 판정 기준의 원본은 docs/verification/README.md 다.
+# 검증 스크립트 (make test).
 # 실행 파일이 필요한 항목은 구현 전까지 SKIP 으로 남는다. SKIP 은 검증 완료가 아니다.
 set -u
 cd "$(dirname "$0")/.."
@@ -31,13 +31,17 @@ leftover() {
     ls /tmp/osproject_"${TEAM_NO}"_* 2>/dev/null | tr '\n' ' '
 }
 
-# T-00 문서 검사: 링크, 요구사항과 테스트의 대응, 예측 선행. docs/ 가 없으면(제출용 tar) SKIP
-python3 scripts/check-docs.py >"$log" 2>&1
-case $? in
-    0) ok T-00 "문서 검사" ;;
-    2) sk T-00 "$(head -1 "$log")" ;;
-    *) ng T-00 "문서 검사"; cat "$log" ;;
-esac
+# T-00 문서 검사: 링크, 요구사항과 테스트의 대응, 예측 선행. 문서가 없으면 SKIP
+if [ -d docs ] && [ -f scripts/check-docs.py ]; then
+    python3 scripts/check-docs.py >"$log" 2>&1
+    case $? in
+        0) ok T-00 "문서 검사" ;;
+        2) sk T-00 "$(head -1 "$log")" ;;
+        *) ng T-00 "문서 검사"; cat "$log" ;;
+    esac
+else
+    sk T-00 "문서 검사 (문서가 없다)"
+fi
 
 # T-01 경고 없는 전체 빌드
 if make -s clean >/dev/null 2>&1 && make -s EXTRA_CFLAGS=-Werror >"$log" 2>&1; then
@@ -131,7 +135,7 @@ for t in T-40 T-41; do
 done
 
 # ---- T-10 ~ T-31 실행 검사: 세 버전 각각 서버를 띄워 클라이언트, 검증기, 시험 도구(apptest)로 확인한다 ----
-# CI 제한 시간(10분) 안에 끝나도록 요청 수를 작게 둔다. 클라이언트는 tmo 60 으로 감싼다(맨 위의 tmo 설명).
+# 10분 안에 끝나도록 요청 수를 작게 둔다. 클라이언트는 tmo 60 으로 감싼다(맨 위의 tmo 설명).
 
 # 서버를 띄우고 "시작" 줄이 나올 때까지 기다린다. $1 = IPC, 나머지는 서버 옵션. 성공 0
 srv_start() {
@@ -482,7 +486,7 @@ else
 fi
 
 # T-24 시작 구간 경쟁: 서버 둘을 같은 순간에 띄우면 하나만 뜨고, 같은 번호의 클라이언트 둘을 같은 순간에 띄우면 하나만
-# 거부된다(scripts/race-start.sh, 반복 10번, 바쁜 루프 2개로 선점을 늘린다). 반복을 늘린 실험은 docs/verification/README.md
+# 거부된다(scripts/race-start.sh, 반복 10번, 바쁜 루프 2개로 선점을 늘린다).
 if [ -n "$app_have" ]; then
     # shellcheck disable=SC2086
     tmo 300 scripts/race-start.sh -n 10 -l 2 $app_have >"$log" 2>&1; rc=$?

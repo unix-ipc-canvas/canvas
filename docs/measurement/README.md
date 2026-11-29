@@ -11,7 +11,7 @@
 
 - 모든 수치는 측정용 컴퓨터 1대에서 스크립트로 잰 값이다. 손으로 옮겨 적거나 다른 컴퓨터의 값을 섞지 않는다.
 - 한 번에 요인 하나만 바꾼다. 바꾼 옵션과 고정한 옵션을 원자료에 함께 남긴다.
-- 측정에 쓴 커밋을 기록한다. 코드를 고친 뒤의 값과 섞이지 않게 한다.
+- 측정에 쓴 커밋은 측정 기록([1단계](stage1.md), [2단계](stage2.md))에 적는다. 코드를 고친 뒤의 값과 섞이지 않게 한다. 원자료(CSV, `*_env.txt`)에는 커밋과 컴퓨터 정보를 남기지 않는다.
 
 ## 측정용 컴퓨터
 
@@ -26,11 +26,11 @@
 | CPU 주파수 설정 | `powersave` (intel_pstate 기본값). 바꾸지 않는다 |
 
 - P코어와 E코어가 섞인 CPU다. 스레드가 어느 코어에 놓이는지에 따라 값이 흔들릴 수 있다. `taskset` 으로 고정하지 않고 운영체제 배치 그대로 재며, 실행 사이의 편차로 그 영향을 본다. 다만 2단계 첫 본 측정(11/20)에서 이 흔들림이 18~64%로 커서 순위를 판정할 수 없었고 원인이 CPU 배치와 주파수임을 확인했으므로, 2단계 본 측정과 설계 개선 전후 측정(11/29)은 모든 프로세스를 P코어에 고정(`taskset -c 0-3`)하고 30번 반복했다([2단계 측정 결과](stage2.md#p코어-고정-측정-1129)).
-- 측정하는 동안 다른 무거운 작업(시뮬레이션, 브라우저 등)은 멈춘다. Claude 데스크톱 앱처럼 끌 수 없는 프로그램은 측정 환경 기록에 남긴다.
+- 측정하는 동안 다른 무거운 작업(시뮬레이션, 브라우저 등)은 멈춘다. Claude 데스크톱 앱처럼 끌 수 없는 프로그램은 측정 기록에 남긴다.
 
 ## 측정 환경 기록
 
-측정용 컴퓨터에서 아래를 실행해 보고서 2.1절 표에 옮긴다. `scripts/bench.sh` 가 측정을 시작할 때 같은 내용과 IPC 한도를 `results/bench_env.txt` 에 남기고, 측정 시작과 끝에 CPU를 쓰는 프로세스(`top`)도 함께 남긴다. 끌 수 없는 프로그램은 거기서 확인한다. 출력은 영어 기준이라 `LC_ALL=C`를 붙인다(한국어 설정에서는 `lscpu`의 항목 이름이 한국어로 나와 아래 `grep`이 빈 결과를 낸다).
+측정용 컴퓨터에서 아래를 실행해 보고서 2.1절 표에 옮긴다. 측정 스크립트는 측정 조건(시각, 반복 수, CPU 고정, IPC 한도, 전송 계층 환경 변수)과 끝난 시각·실행 수·실패 수만 `results/*_env.txt`에 남기고, 컴퓨터 사양과 실행 중인 프로그램은 남기지 않는다. 출력은 영어 기준이라 `LC_ALL=C`를 붙인다(한국어 설정에서는 `lscpu`의 항목 이름이 한국어로 나와 아래 `grep`이 빈 결과를 낸다).
 
 ```bash
 LC_ALL=C lscpu | grep -E 'Model name|^CPU\(s\)|Thread|Core'
@@ -111,7 +111,7 @@ sequenceDiagram
 | 자원 사용량 | client 줄은 모든 클라이언트의 합(VmRSS·VmHWM은 가장 큰 값), server 줄은 서버 하나. 둘 다 측정 구간만 | |
 | clock_gettime 비용 | 100만 번 연달아 불러 한 번의 비용을 잰다 (`bench -K`, `results/bench_clock.csv`) | 작은 메시지의 지연에 섞이는 측정 비용을 보고서에 함께 쓴다 |
 
-`scripts/bench.sh` 가 위 조합을 모두 돌린다. 커밋하지 않은 코드 변경이 있으면 멈춘다. 그래프와 요약표는 `scripts/plot-bench.py` 가 `docs/assets/bench/` 에 만든다. 측정 기록과 해석은 [1단계 측정 결과](stage1.md)에 있다.
+`scripts/bench.sh` 가 위 조합을 모두 돌린다. 그래프와 요약표는 `scripts/plot-bench.py results docs/assets/bench` 가 `docs/assets/bench/` 에 만든다. 측정 기록과 해석은 [1단계 측정 결과](stage1.md)에 있다.
 
 ## 2단계 실험
 
@@ -223,7 +223,7 @@ sequenceDiagram
 실행 하나가 요약 CSV의 한 줄(1단계는 client, server 두 줄)이다. 파일은 `results/<단계>_<실험이름>.csv`에 둔다. 열은 아래로 확정했고 `include/util.h`의 `CSV_HEADER`가 같은 순서로 쓴다. 바꾸면 이 문서부터 고친다.
 
 ```text
-stage,ipc,role,experiment,commit,run,
+stage,ipc,role,experiment,run,
 msg_size,clients,inflight,workers,lock,tile,draw_pct,rect,snap,
 n,elapsed_s,lat_mean_us,lat_p50_us,lat_p99_us,lat_max_us,thr_msg_s,thr_mb_s,
 req_us,queue_us,lock_us,work_us,resp_us,
@@ -232,13 +232,13 @@ utime_s,stime_s,nvcsw,nivcsw,vmrss_kb,vmhwm_kb
 
 - `stage`는 `bench` 또는 `app`, `ipc`는 `pipe`·`mq`·`shm`(1단계는 `upipe`도), `role`은 `server` 또는 `client`.
 - `experiment`는 실험 이름이다. 1단계는 `latency`(동시 요청 1), `throughput`(동시 요청 16), `clock`(clock_gettime 비용, `ipc` 칸이 비어 있다).
-- `commit`은 측정한 코드의 커밋, `run`은 같은 조건의 반복 번호, `elapsed_s`는 측정 구간의 길이(초)다.
+- `run`은 같은 조건의 반복 번호, `elapsed_s`는 측정 구간의 길이(초)다.
 - `workers`, `lock`, `tile`은 서버 옵션 `-w`, `-l`, `-t`의 값이다.
 - 해당 없는 칸은 비운다. 1단계에는 `workers`부터 `snap`까지와 구간별 시간이 없다.
 - 클라이언트 프로세스 여럿이 같은 파일에 써도 줄이 섞이지 않게 `csv_append`(`util.c`)가 파일 잠금을 걸고 쓴다. 2단계 `client.c`도 이 함수를 쓴다. 머리글이 다른 파일(열을 바꾸기 전에 잰 결과)에는 덧붙이지 않고 실패한다.
-- 1단계 파일: `results/bench_latency.csv`, `results/bench_throughput.csv`, `results/bench_clock.csv`, 측정 환경 `results/bench_env.txt`. 처음 측정(반복 5번, 성능 예측의 근거)은 `results/` 바로 아래, 반복 20번으로 다시 잰 것은 `results/stage1-r20/`, 원인 확인 실험은 `results/exp-<실험>/`에 같은 이름으로 둔다([1단계 측정 결과](stage1.md#측정-기록)).
-- 2단계 파일: `results/app_<실험>.csv`, 측정 환경 `results/app_env.txt`. 원인 확인 실험은 `results/exp-app-<실험>/`에 같은 이름으로 두고, 스레드 배치 표본은 `results/exp-app-placement/placement.jsonl`이다([2단계 측정 결과](stage2.md#측정-기록)).
-- 폴더마다 어느 측정인지(날짜, 커밋, 실행 수)와 보고서 어디에 쓰였는지는 [results/README.txt](../../results/README.txt)에 있다. 번갈아 재는 실험은 회차마다 `<조건>-<배치>-<번>/` 폴더를 따로 둔다.
+- 1단계 파일: `results/bench_latency.csv`, `results/bench_throughput.csv`, `results/bench_clock.csv`, 측정 조건 `results/bench_env.txt`. 처음 측정(반복 5번, 성능 예측의 근거)은 `results/` 바로 아래, 반복 20번으로 다시 잰 것은 `results/stage1-r20/`, 원인 확인 실험은 `results/exp-<실험>/`에 같은 이름으로 둔다([1단계 측정 결과](stage1.md#측정-기록)).
+- 2단계 파일: `results/app_<실험>.csv`, 측정 조건 `results/app_env.txt`. 원인 확인 실험은 `results/exp-app-<실험>/`에 같은 이름으로 두고, 스레드 배치 표본은 `results/exp-app-placement/placement.jsonl`이다([2단계 측정 결과](stage2.md#측정-기록)).
+- 폴더마다 어느 측정인지(날짜, 실행 수)와 보고서 어디에 쓰였는지는 [results/README.txt](../../results/README.txt)에 있다. 번갈아 재는 실험은 회차마다 `<조건>-<배치>-<번>/` 폴더를 따로 둔다.
 - 실험의 비교 표는 `scripts/compare-bench.py`가 `docs/assets/bench/experiments.md`로 만든다.
 - 그래프는 이 CSV에서만 만든다. 축 이름과 단위(µs, ms, MB/s)를 표시하고, 같은 조건의 세 IPC를 한 그래프에 그린다.
 

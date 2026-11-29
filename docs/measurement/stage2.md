@@ -18,7 +18,7 @@
 | 요약 | [2단계 측정 요약](../assets/app/summary.md) | [pipe 버퍼 64KB / 1MB](../assets/app/exp-app-pipesz30/summary.md), [shm 요청 링 공유 / 클라이언트별](../assets/app/exp-app-shmring30/summary.md), [shm 요청 링 1,028칸 / 257칸](../assets/app/exp-app-shmmem30/summary.md) |
 
 - [측정용 컴퓨터](README.md#측정용-컴퓨터)의 터미널(Ptyxis) 새 창에서 실행했다. 시작 전에 1분 평균 부하가 1.5 미만이고 CPU를 30% 넘게 쓰는 프로세스가 없는 상태가 20초 간격으로 3번 이어질 때까지 기다렸다. 창의 출력은 `results/meas-1129/meas.log`에 있다.
-- 전원 어댑터를 연결한 상태(배터리 100%)였다. 측정을 진행한 Claude 데스크톱 앱(가상 머신 포함)과 데스크톱 환경은 함께 실행되었다(측정 시작·끝의 CPU 사용 프로세스는 `results/app_env.txt`).
+- 전원 어댑터를 연결한 상태(배터리 100%)였다. 측정을 진행한 Claude 데스크톱 앱(가상 머신 포함)과 데스크톱 환경은 함께 실행되었다(측정 시작·끝의 CPU 사용 프로세스는 `83a673f`의 `results/app_env.txt`. 제출용으로 원자료를 정리하면서 뺐다).
 - 측정할 때마다 남은 IPC 자원과 FIFO는 0개였다.
 
 주요 결과 (실행 30번의 중앙값, pipe / mq / shm):

@@ -98,7 +98,7 @@ ipcclean:
 	done; rm -f /tmp/osproject_$(TEAM_NO)_*; echo "정리 완료. 확인: ipcs"
 
 dist: clean
-	tar cvf osproject_$(TEAM_NO).tar Makefile readme.txt include src scripts results
+	tar cvf osproject_$(TEAM_NO).tar --exclude=scripts/check-docs.py --exclude=__pycache__ Makefile readme.txt include src scripts results
 
 clean:
 	rm -rf $(BIN) $(OBJ) osproject_*.tar

@@ -109,7 +109,7 @@ make bench
 | `-w N` | 클라이언트마다 워밍업 메시지 수 (100) |
 | `-f N` | 클라이언트마다 동시에 띄워 둘 요청 수. 1이면 지연, 크면 처리량 (1) |
 | `-e S`, `-r N` | CSV의 실험 이름, 반복 번호 |
-| `-o F`, `-C S` | 결과 CSV 경로, 측정한 커밋 (기본: 환경 변수 `BENCH_COMMIT`) |
+| `-o F` | 결과 CSV 경로 |
 | `-V` | 모든 응답의 내용을 검사한다 |
 | `-K` | `clock_gettime` 비용만 잰다 |
 
@@ -117,7 +117,7 @@ make bench
 
 ```bash
 scripts/bench.sh                  # results/bench_*.csv, results/bench_env.txt
-python3 scripts/plot-bench.py     # docs/assets/bench/ 에 그래프와 요약표 (matplotlib 필요: sudo apt install python3-matplotlib)
+python3 scripts/plot-bench.py results docs/assets/bench   # docs/assets/bench/ 에 그래프와 요약표 (matplotlib 필요: sudo apt install python3-matplotlib)
 python3 scripts/plot-bench.py results/stage1-r20 docs/assets/bench/stage1-r20   # 다른 폴더의 원자료
 scripts/exp-stage1.sh             # CPU 배치를 바꾼 원인 확인 실험 → results/exp-*/
 python3 scripts/compare-bench.py docs/assets/bench/experiments.md results/stage1-r20:results/exp-pcore   # 기준:실험 비교 표
@@ -144,7 +144,7 @@ make app
 | `-d` | 작업 큐와 워커 없이 수신 스레드가 직접 처리한다(큐 비용 확인용) |
 | `-p F` | 끝날 때 저장할 PGM 경로 (`canvas_<ipc>.pgm`) |
 | `-O F` | 끝날 때 CSV F에 서버 줄(`stage=app`, `role=server`) 하나를 덧붙인다. CPU 시간·컨텍스트 스위치는 스레드를 만든 때부터 거둔 때까지의 값이다 |
-| `-e S`, `-R N`, `-C S` | `-O` 줄의 실험 이름, 반복 번호(1), 커밋(환경 변수 `BENCH_COMMIT`) |
+| `-e S`, `-R N` | `-O` 줄의 실험 이름, 반복 번호(1) |
 
 - pipe 서버는 환경 변수 `OSP_PIPE_SZ`(바이트)로 FIFO 버퍼 크기를 바꾼다. 예: `OSP_PIPE_SZ=1048576 ./bin/server_pipe`. 주지 않으면 커널 기본값(64KB)이다. shm 서버의 링 크기 환경 변수는 [설계 명세의 실행 옵션](docs/design/README.md#실행-옵션)에 있다.
 - 서버는 IPC마다 하나만 띄울 수 있다. 이미 떠 있으면 stderr에 한 줄을 쓰고 종료 코드 1로 끝나며, 떠 있는 서버의 자원은 건드리지 않는다.
@@ -172,7 +172,7 @@ for i in 0 1 2 3; do ./bin/client_shm -i $i -f 16 -c 4 -o /tmp/app.csv & done; w
 | `-r N`, `-S N` | DRAW 사각형 한 변, SNAPSHOT 영역 한 변, 1~1024 (16, 256) |
 | `-f N` | 동시에 띄워 둘 요청 수, 1~1024. 1이면 지연, 크면 처리량 (1) |
 | `-o F` | 결과 CSV 경로 |
-| `-e S`, `-R N`, `-C S` | CSV의 실험 이름(latency 또는 throughput), 반복 번호(1), 커밋(환경 변수 `BENCH_COMMIT`) |
+| `-e S`, `-R N` | CSV의 실험 이름(latency 또는 throughput), 반복 번호(1) |
 | `-c N`, `-L S`, `-T N` | CSV의 clients, lock, tile 칸. 서버 설정을 그대로 적는다. 동작은 바꾸지 않는다 |
 | `-G` | 워밍업이 끝나면 stderr에 `준비`를 쓰고 SIGUSR2를 받을 때까지 측정을 미룬다. 여러 클라이언트의 측정 시작을 맞출 때 쓴다 |
 
@@ -207,12 +207,12 @@ for i in 0 1 2 3; do ./bin/client_shm -i $i -f 16 -c 4 -o /tmp/app.csv & done; w
 
 ### 2단계 측정
 
-측정용 컴퓨터에서 커밋한 코드로 돌린다. 서버와 클라이언트를 실험 조건마다 새로 띄우고, 모든 클라이언트가 워밍업을 마치면 SIGUSR2로 함께 측정을 시작시킨다. 결과는 `results/app_<실험>.csv`(실행마다 클라이언트 줄들과 서버 줄 하나)와 `results/app_env.txt`다. 실험 목록은 [2단계 실험](docs/measurement/README.md#2단계-실험), 결과는 [2단계 측정 결과](docs/measurement/stage2.md)에 있다.
+측정용 컴퓨터에서 돌린다. 서버와 클라이언트를 실험 조건마다 새로 띄우고, 모든 클라이언트가 워밍업을 마치면 SIGUSR2로 함께 측정을 시작시킨다. 결과는 `results/app_<실험>.csv`(실행마다 클라이언트 줄들과 서버 줄 하나)와 `results/app_env.txt`다. 실험 목록은 [2단계 실험](docs/measurement/README.md#2단계-실험), 결과는 [2단계 측정 결과](docs/measurement/stage2.md)에 있다.
 
 ```bash
 scripts/app-bench.sh                                      # 전체, 반복 REPS번(기본 20, 약 26분)
 REPS=1 EXPS="base clients" OUT=/tmp/x scripts/app-bench.sh # 일부만, 다른 곳에
-python3 scripts/plot-app.py                               # docs/assets/app/ 에 요약표와 그래프 (matplotlib 필요)
+python3 scripts/plot-app.py results docs/assets/app       # docs/assets/app/ 에 요약표와 그래프 (matplotlib 필요)
 scripts/exp-stage2.sh                                     # CPU 배치·워커 수를 바꾼 원인 확인 실험 → results/exp-app-*/
 python3 scripts/plot-app.py results/exp-app-pcore-mix docs/assets/app/exp-app-pcore-mix   # 실험 요약
 ```

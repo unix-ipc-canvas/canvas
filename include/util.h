@@ -2,7 +2,7 @@
  * util.h - 측정 도우미 (시각, 통계, 자원 사용량, 결과 CSV)
  *
  * 1단계 벤치마크와 2단계 서버·클라이언트가 같은 방법으로 재고 같은 형식으로 남기도록 한 곳에 모은다.
- * 측정 방법과 CSV 열의 원본은 docs/measurement/README.md 다.
+ * CSV 열 순서는 아래 CSV_HEADER 하나로 정한다.
  * IPC 고유 호출은 넣지 않는다 (src/common/ 규칙).
  */
 #ifndef UTIL_H
@@ -58,9 +58,9 @@ const char *err_str(int e, char *buf, size_t len);
 
 /* ---- 결과 CSV ---- */
 
-/* 열 순서의 원본은 docs/measurement/README.md#원자료-형식 이다. 바꾸면 그 문서부터 고친다 */
+/* 열 순서. results/ 의 모든 CSV 머리글이 이것과 같아야 한다 (make test 의 T-41) */
 #define CSV_HEADER \
-    "stage,ipc,role,experiment,commit,run," \
+    "stage,ipc,role,experiment,run," \
     "msg_size,clients,inflight,workers,lock,tile,draw_pct,rect,snap," \
     "n,elapsed_s,lat_mean_us,lat_p50_us,lat_p99_us,lat_max_us,thr_msg_s,thr_mb_s," \
     "req_us,queue_us,lock_us,work_us,resp_us," \
@@ -71,7 +71,7 @@ const char *err_str(int e, char *buf, size_t len);
  * csv_row_init 으로 모두 빈 칸으로 만든 뒤 해당하는 칸만 채운다.
  */
 typedef struct {
-    const char *stage, *ipc, *role, *experiment, *commit;
+    const char *stage, *ipc, *role, *experiment;
     long   run;
     long   msg_size, clients, inflight, workers;
     const char *lock;

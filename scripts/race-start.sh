@@ -1,5 +1,5 @@
 #!/bin/bash
-# race-start.sh - 시작 구간 경쟁 시험 (docs/verification/README.md 의 T-24)
+# race-start.sh - 시작 구간 경쟁 시험 (make test 의 T-24)
 #
 #   사용: scripts/race-start.sh [-n 반복] [-l 부하] [IPC ...]      기본: -n 100 -l 0 pipe mq shm
 #
