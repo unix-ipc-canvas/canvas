@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 1단계 결과를 설명하는 가설을 확인하는 실험. 측정용 컴퓨터에서만 돌린다.
-# CPU 배치 하나만 바꾸고 나머지는 scripts/bench.sh 와 같다. 실험 설계와 결과는 docs/measurement/stage1.md 에 있다.
+# CPU 배치 하나만 바꾸고 나머지는 scripts/bench.sh 와 같다.
 #
 #   scripts/exp-stage1.sh                 네 실험 모두 (반복 20회)
 #   EXPS="cpu1" REPS=5 scripts/exp-stage1.sh

@@ -111,5 +111,5 @@ run build/demo-no-resp-mutex/bin/server_pipe "-w 8" build/demo-no-resp-mutex/bin
 row "| pipe 응답 FIFO의 송신 mutex | 클라이언트 8, 캔버스 전체 SNAPSHOT(1MB 응답) 2,000개씩, \`-f 16\` | $s | ${R_DONE}/8 클라이언트가 ${LIMIT}초 안에 끝나지 않음. 서버가 처리한 것 ${R_CNT:-없음}. 워커 둘이 한 클라이언트에 1MB 응답을 동시에 써 바이트가 섞였고, 받는 쪽이 메시지 경계를 잃었다 |"
 
 if [ -n "$OUT" ]; then
-    { echo "# 동기화 시연 결과"; echo; echo "\`scripts/race-demo.sh\` 가 $(date '+%F %T')에 $(hostname)에서 만든 표 (커밋 $(git rev-parse --short HEAD 2>/dev/null))."; echo; printf '%s\n' "${rows[@]}"; } > "$OUT"
+    { echo "# 동기화 시연 결과"; echo; echo "\`scripts/race-demo.sh\` 가 $(date '+%F %T')에 만든 표."; echo; printf '%s\n' "${rows[@]}"; } > "$OUT"
 fi

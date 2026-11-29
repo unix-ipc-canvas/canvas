@@ -16,7 +16,7 @@ import sys
 import time
 from collections import defaultdict
 
-PCORES = {0, 1, 2, 3}          # 측정용 컴퓨터(Core 5 120U)의 P코어 논리 CPU. docs/measurement/README.md
+PCORES = {0, 1, 2, 3}          # P코어 논리 CPU (taskset -c 0-3 으로 묶는 CPU)
 
 
 def procs():

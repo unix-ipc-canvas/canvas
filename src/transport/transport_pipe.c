@@ -1,7 +1,7 @@
 /*
  * transport_pipe.c - FIFO(named pipe)로 구현한 전송 계층
  *
- * 채널 (docs/design/README.md#채널)
+ * 채널
  *   요청 채널  /tmp/osproject_<팀>_req          모든 클라이언트 → 서버 (N:1)
  *   응답 채널  /tmp/osproject_<팀>_resp_<id>    서버 → 클라이언트 id (클라이언트마다 1개)
  *   잠금 파일  /tmp/osproject_<팀>_req.lock     PIPE_BUF 를 넘는 요청을 보낼 때만 쓰는 송신 잠금(fcntl),
@@ -20,12 +20,12 @@
  *   - 요청이 PIPE_BUF 를 넘으면(1단계 벤치마크의 큰 메시지) 잠금 파일에 fcntl 쓰기 잠금을 걸고 보낸다.
  *   - 응답은 클라이언트별 mutex 를 잡고 보낸다. 큰 응답이 여러 번의 write 로 나뉘어도 섞이지 않는다.
  *
- * 버퍼 크기 (설계 개선 실험, docs/design/README.md#실행-옵션)
+ * 버퍼 크기 (설계 개선 실험)
  *   환경 변수 OSP_PIPE_SZ(바이트)를 주면 서버가 요청 FIFO 와 응답 FIFO 의 버퍼를 그 크기로 바꾼다(F_SETPIPE_SZ).
  *   주지 않으면 커널 기본값(64KB)이다. 버퍼가 차면 쓰는 쪽이 잠들고 읽는 쪽이 비우면 깨어나므로,
  *   버퍼보다 큰 응답은 버퍼 하나를 넘길 때마다 양쪽이 한 번씩 잠든다(1단계 측정).
  *
- * 송신 잠금 기록 (원인 확인 실험, docs/measurement/stage1.md 의 pipe 의 긴 꼬리)
+ * 송신 잠금 기록 (원인 확인 실험: pipe 의 긴 꼬리)
  *   클라이언트 환경 변수 OSP_PIPE_LOCKLOG=<접두어> 를 주면 PIPE_BUF 를 넘는 요청마다 잠금을 기다리기 시작한 시각,
  *   같은 프로세스의 mutex 를 얻은 시각, fcntl 잠금을 얻은 시각(CLOCK_MONOTONIC ns)을 메모리에 모아 두었다가
  *   tp_client_close 에서 <접두어>.<id>.<pid> 파일에 한 줄씩 쓴다. 주지 않으면 시각을 재지 않는다.
@@ -461,7 +461,7 @@ ssize_t tp_recv_req(msg_hdr_t *hdr, void *payload, size_t cap)
      * 같은 번호로 새 클라이언트가 들어오면 응답 FIFO 의 쓰기 끝을 새 FIFO 로 바꾼다.
      * 새 쓰기 끝을 먼저 연 뒤 예전 것을 닫는다. 순서가 반대면 쓰는 쪽이 0개가 되는 순간이 생긴다:
      *   예전 세션의 응답이 tp_send_resp 의 재시도로 HELLO 보다 먼저 새 FIFO 에 들어가면, 클라이언트는 그 응답을
-     *   받으면서 keeper 를 닫는다. 그때 서버 쪽 쓰기 끝까지 닫으면 클라이언트 수신이 EOF(ECONNRESET)를 받는다 (#36).
+     *   받으면서 keeper 를 닫는다. 그때 서버 쪽 쓰기 끝까지 닫으면 클라이언트 수신이 EOF(ECONNRESET)를 받는다.
      * 새 FIFO 를 열지 못하면(클라이언트가 이미 끝남) 예전 것만 닫고, 다음 응답 때 다시 열어 본다.
      */
     if (hdr->type == REQ_HELLO && hdr->client_id < MAX_CLIENTS) {

@@ -166,7 +166,7 @@ static int run_server(int workers)
         fprintf(stderr, "server: pthread_create: %s\n", err_str(e, eb, sizeof eb));
     }
 
-    /* 종료: 수신 스레드 깨우기 → 큐 비우고 워커 종료 → 자원 삭제 (설계 명세의 종료 순서) */
+    /* 종료: 수신 스레드 깨우기 → 큐 비우고 워커 종료 → 자원 삭제 */
     tp_server_wake();
     if (have_rt) pthread_join(rt, NULL);
     for (int i = 0; i < made; i++) pthread_join(wt[i], NULL);

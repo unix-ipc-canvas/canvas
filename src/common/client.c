@@ -5,20 +5,20 @@
  * 끝나면 통계를 stdout 에 쓰고 -o 의 CSV 에 한 줄(stage=app, role=client)을 붙인다.
  * 어떤 IPC 인지는 링크된 전송 계층(src/transport/)이 정한다. 이 파일은 transport.h 의 함수만 부른다.
  *
- * 스레드 (설계 명세의 스레드 표, 과제 조건: 프로세스마다 3개 이상)
+ * 스레드 (과제 조건: 프로세스마다 3개 이상)
  *   main    옵션, 연결, HELLO 주고받기, 스레드 만들기와 거두기, tp_client_close
  *   send    요청을 만들어 요청 시각 표에 적고 보낸다. 워밍업 → 측정 → STATS → BYE 순서
  *   recv    응답을 받아 요청 시각 표에서 찾고, 검사하고, 구간별 시간을 기록한다
  *   stats   수신이 끝나면 기록을 모아 통계를 내고 출력하고 CSV 에 쓴다
  *   signal  SIGINT·SIGTERM 을 sigwait 로 받아 새 요청을 멈추게 한다. -G 의 시작 신호 SIGUSR2 도 받는다
  *
- * 요청 시각 표 (설계 명세의 공유 자원 표)
+ * 요청 시각 표 (공유 자원)
  *   동시 요청 수(-f)만큼의 슬롯 + 세마포어(빈 슬롯 수) + mutex. 송신 스레드는 빈 슬롯을 세마포어로 얻은 뒤
  *   mutex 안에서 슬롯에 req_id 와 기대하는 응답 길이를 적고, mutex 밖에서 t0 를 찍어 보낸다.
  *   수신 스레드는 mutex 안에서 req_id 로 슬롯을 찾아 비우고 세마포어를 돌려준다.
  *   표에 없는 req_id 의 응답(같은 번호로 먼저 접속했던 세션의 것)은 버린다 (transport.h 의 약속).
  *
- * 측정 (docs/measurement/README.md 의 타임스탬프 위치)
+ * 측정 (타임스탬프 위치)
  *   t0 = tp_send_req 호출 직전, t5 = tp_recv_resp 가 돌아온 직후, 그 사이의 서버 시각은 응답 앞의 srv_ts_t.
  *   측정 구간 = 워밍업 응답을 모두 받은 뒤 첫 측정 요청을 보내기 직전부터 마지막 측정 응답을 받을 때까지.
  *   측정 구간 안에서는 출력과 malloc 을 하지 않는다. 기록 배열과 수신 버퍼는 시작할 때 잡는다.
@@ -74,7 +74,7 @@ typedef struct {
     uint64_t    seed, n, warm;
     bool        gate;       /* -G: 워밍업 뒤 SIGUSR2 를 받아야 측정을 시작한다 */
     uint32_t    draw_pct, rect, snap, inflight;
-    const char *out, *exp, *commit, *lock;
+    const char *out, *exp, *lock;
     long        run, clients, tile;
 } cfg_t;
 
@@ -430,7 +430,6 @@ static void *stats_main(void *arg)
     row.ipc = tp_name();
     row.role = "client";
     row.experiment = cfg->exp;
-    row.commit = cfg->commit;
     row.run = cfg->run;
     row.clients = cfg->clients;
     row.inflight = cfg->inflight;
@@ -526,7 +525,7 @@ static void usage(const char *prog)
 {
     fprintf(stderr,
             "사용법: %s [-i 번호] [-s 시드] [-n 요청수] [-w 워밍업] [-m DRAW%%] [-r 변] [-S 변] [-f 동시요청]\n"
-            "          [-o 결과.csv] [-e 실험] [-R 반복] [-C 커밋] [-c 클라이언트수] [-L 락] [-T 타일] [-G]\n"
+            "          [-o 결과.csv] [-e 실험] [-R 반복] [-c 클라이언트수] [-L 락] [-T 타일] [-G]\n"
             "  -i N   클라이언트 번호 0~%u (기본 0)\n"
             "  -s N   시드 (기본 번호 + 1)\n"
             "  -n N   잴 요청 수 (기본 20000)\n"
@@ -538,7 +537,6 @@ static void usage(const char *prog)
             "  -o F   결과 CSV 에 한 줄을 덧붙인다\n"
             "  -e S   CSV 의 실험 이름 (기본 latency 또는 throughput)\n"
             "  -R N   CSV 의 반복 번호 (기본 1)\n"
-            "  -C S   CSV 의 커밋 (기본: 환경 변수 BENCH_COMMIT)\n"
             "  -c N, -L S, -T N   CSV 의 clients, lock, tile 칸. 서버 설정을 적는다 (동작은 바꾸지 않는다)\n"
             "  -G     워밍업이 끝나면 stderr 에 '준비' 를 쓰고 SIGUSR2 를 받을 때까지 측정을 미룬다.\n"
             "         여러 클라이언트의 측정 시작을 맞출 때 쓴다 (scripts/app-bench.sh)\n",
@@ -605,13 +603,13 @@ int main(int argc, char **argv)
     *cfg = (cfg_t){
         .id = 0, .seed = 0, .n = 20000, .warm = 500,
         .draw_pct = WL_DRAW_PCT_DEFAULT, .rect = WL_RECT_DEFAULT, .snap = WL_SNAP_DEFAULT, .inflight = 1,
-        .out = NULL, .exp = NULL, .commit = getenv("BENCH_COMMIT"), .lock = NULL,
+        .out = NULL, .exp = NULL, .lock = NULL,
         .run = 1, .clients = -1, .tile = -1,
     };
     bool have_seed = false;
     uint64_t v;
     int opt;
-    while ((opt = getopt(argc, argv, "i:s:n:w:m:r:S:f:o:e:R:C:c:L:T:Gh")) != -1) {
+    while ((opt = getopt(argc, argv, "i:s:n:w:m:r:S:f:o:e:R:c:L:T:Gh")) != -1) {
         switch (opt) {
         case 'i': if (parse_u64(optarg, &v) < 0 || v >= MAX_CLIENTS) goto bad; cfg->id = (uint32_t)v; break;
         case 's': if (parse_u64(optarg, &v) < 0) goto bad; cfg->seed = v; have_seed = true; break;
@@ -624,7 +622,6 @@ int main(int argc, char **argv)
         case 'o': cfg->out = optarg; break;
         case 'e': cfg->exp = optarg; break;
         case 'R': if (parse_u64(optarg, &v) < 0 || v > 1000000) goto bad; cfg->run = (long)v; break;
-        case 'C': cfg->commit = optarg; break;
         case 'c': if (parse_u64(optarg, &v) < 0 || v < 1 || v > MAX_CLIENTS) goto bad; cfg->clients = (long)v; break;
         case 'L': cfg->lock = optarg; break;
         case 'T': if (parse_u64(optarg, &v) < 0 || v < 1 || v > CANVAS_W) goto bad; cfg->tile = (long)v; break;

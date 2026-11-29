@@ -5,6 +5,7 @@
 2. 요구사항 번호(F-, C-, N-)가 모두 테스트 명세에 대응되는가
 3. 테스트 명세의 번호(T-)와 scripts/verify.sh 의 번호가 서로 같은가
 4. 성능 예측을 쓰기 전에 서버·클라이언트 구현이 들어오지 않았는가
+5. 측정 방법 문서의 원자료 형식이 include/util.h 의 CSV_HEADER 와 같은가
 
 종료 코드: 0 = 통과, 1 = 실패, 2 = 검사할 문서가 없다(SKIP. make dist 로 만든 제출용 tar 에는 docs/ 가 없다).
 """
@@ -84,6 +85,18 @@ if '상태: 미작성' in read(PRED):
     for src in ('src/common/server.c', 'src/common/client.c'):
         if os.path.exists(src):
             errors.append(f'{src}: 성능 예측({PRED})을 커밋하기 전에는 만들 수 없다')
+
+# 5. 측정 방법 문서의 원자료 형식 = include/util.h 의 CSV_HEADER
+MEASURE = 'docs/measurement/README.md'
+m = re.search(r'#define\s+CSV_HEADER\s*((?:\\\s*\n\s*"[^"]*"\s*)+)', read('include/util.h'))
+code_header = ''.join(re.findall(r'"([^"]*)"', m.group(1))) if m else None
+sec = re.search(r'^## 원자료 형식\s*$(.*?)^## ', read(MEASURE), flags=re.S | re.M)
+block = re.search(r'```text\n(.*?)```', sec.group(1), flags=re.S) if sec else None
+doc_header = ''.join(block.group(1).split()) if block else None
+if code_header is None or doc_header is None:
+    errors.append(f'{MEASURE} 또는 include/util.h 에서 원자료 형식을 찾지 못했다')
+elif code_header != doc_header:
+    errors.append(f'{MEASURE}: 원자료 형식이 include/util.h 의 CSV_HEADER 와 다르다 (문서 {doc_header} / 코드 {code_header})')
 
 for e in errors:
     print('문제:', e)

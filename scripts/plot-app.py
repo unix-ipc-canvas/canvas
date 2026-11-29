@@ -2,7 +2,7 @@
 """2단계 결과 그래프와 요약표. results/app_*.csv 에서만 만든다.
 
     python3 scripts/plot-app.py [결과폴더] [그림폴더]
-    기본: results/  docs/assets/app/
+    기본: results/  figs/app/
 
 한 실행(같은 실험, 같은 반복 번호, 같은 조건)의 클라이언트 줄을 먼저 하나로 모은다.
   처리량      모든 클라이언트의 요청 수 합 / 가장 긴 elapsed_s. 클라이언트는 -G 로 측정을 함께 시작한다
@@ -23,7 +23,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
 
 RES = sys.argv[1] if len(sys.argv) > 1 else 'results'
-FIG = sys.argv[2] if len(sys.argv) > 2 else 'docs/assets/app'
+FIG = sys.argv[2] if len(sys.argv) > 2 else 'figs/app'
 IPCS = ['pipe', 'mq', 'shm']
 COLOR = {'pipe': '#2563eb', 'mq': '#d97706', 'shm': '#059669'}
 MARK = {'pipe': 'o', 'mq': 's', 'shm': '^'}
@@ -264,7 +264,7 @@ def main():
     env = os.path.join(RES, 'app_env.txt')
     if os.path.exists(env):
         with open(env) as fh:
-            head = [ln.strip() for ln in fh if ln.startswith(('commit:', 'reps:', 'date:'))]
+            head = [ln.strip() for ln in fh if ln.startswith(('reps:', 'date:'))]
         lines += ['측정: ' + ', '.join(head), '']
     figs = []
     for exp in ['base', 'type', 'draw', 'clients', 'workers', 'lock', 'tile']:

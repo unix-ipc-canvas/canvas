@@ -2,7 +2,7 @@
 """1단계 실험을 기준과 비교하는 표를 만든다. 실험에서 잰 조건만 기준과 나란히 놓는다.
 
     python3 scripts/compare-bench.py 출력.md 기준폴더:실험폴더 [기준폴더:실험폴더 ...]
-    예: python3 scripts/compare-bench.py docs/assets/bench/experiments.md results/stage1-r20:results/exp-pcore
+    예: python3 scripts/compare-bench.py figs/bench/experiments.md results/stage1-r20:results/exp-pcore
 
 값은 모두 실행별 값의 중앙값이다(client 줄, 처리량은 처리량 실행).
 가운데 범위는 실행별 지연 p50 에서 좋은 쪽과 나쁜 쪽을 4분의 1씩 뺀 범위이고, 폭은 그 범위 / 중앙값이다.
@@ -73,7 +73,7 @@ def section(base, exp):
     out.append('| --- | --- | --- |')
     for title in ('CPU 배치',):
         out.append(f'| {title} | {env_line(base, title)} | {env_line(exp, title)} |')
-    for key in ('commit', 'msgmax', 'msgmnb'):
+    for key in ('msgmax', 'msgmnb'):
         out.append(f'| {key} | {env_value(base, key)} | {env_value(exp, key)} |')
     runs = sorted({len(v) for v in el.values()})
     out.append(f'| 조건마다 실행 수 | {sorted({len(v) for v in bl.values()})} | {runs} |')
@@ -103,8 +103,7 @@ def main():
     if len(sys.argv) < 3 or any(':' not in a for a in sys.argv[2:]):
         sys.exit(__doc__)
     lines = ['# 1단계 실험 비교', '',
-             '`scripts/compare-bench.py`가 원자료에서 만든 표다. 손으로 고치지 않는다. '
-             '실험 설계와 해석은 [1단계 측정 결과](../../measurement/stage1.md)에 있다.', '']
+             '`scripts/compare-bench.py`가 원자료에서 만든 표다. 손으로 고치지 않는다.', '']
     for pair in sys.argv[2:]:
         base, exp = pair.split(':', 1)
         lines += section(base, exp) + ['']
