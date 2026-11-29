@@ -18,8 +18,8 @@
 
 - 두 번 모두 [측정용 컴퓨터](README.md#측정용-컴퓨터)의 터미널(Ptyxis) 새 창에서 `scripts/bench.sh`를 실행했다(반복 20번은 `OUT=results/stage1-r20`). 출력은 화면과 로그 파일에 함께 남겼다(`tee`).
 - 끝난 뒤 `ipcs`와 `/tmp/osproject_2_*`에 남은 자원은 없었다.
-- 함께 돌던 프로그램은 Claude 데스크톱 앱(가상머신 포함), GNOME Shell이다(`bench_env.txt`의 처음·끝 `top`). 측정하는 동안 1분마다 확인했고 CPU를 30% 넘게 쓰는 다른 프로세스는 없었다. 브라우저는 측정 전에 껐다.
-- 처음 측정의 `bench_env.txt`에서 `## virtualization` 절의 `(systemd-detect-virt 없음)`은 스크립트 결함이다. 가상화가 없으면 `systemd-detect-virt`가 `none`을 찍고 종료 코드 1을 내는데 이를 명령이 없는 것으로 처리했다. 측정용 컴퓨터는 가상화 없음이다. 스크립트를 고친 뒤인 반복 20번 기록에는 `none`만 있다.
+- 함께 돌던 프로그램은 Claude 데스크톱 앱(가상머신 포함), GNOME Shell이다(측정할 때 `bench_env.txt`에 남긴 처음·끝 `top`. 제출용으로 원자료를 정리하면서 뺐고, 원래 파일은 `83a673f`에 있다). 측정하는 동안 1분마다 확인했고 CPU를 30% 넘게 쓰는 다른 프로세스는 없었다. 브라우저는 측정 전에 껐다.
+- 처음 측정의 `bench_env.txt`(`83a673f`)에서 `## virtualization` 절의 `(systemd-detect-virt 없음)`은 스크립트 결함이다. 가상화가 없으면 `systemd-detect-virt`가 `none`을 찍고 종료 코드 1을 내는데 이를 명령이 없는 것으로 처리했다. 측정용 컴퓨터는 가상화 없음이다. 스크립트를 고친 뒤인 반복 20번 기록에는 `none`만 있다.
 - 두 측정의 순위(두 요약의 순위 칸)를 견주면 결론은 같고 세부 순위는 일부 바뀌었다. 64KB 이상에서 pipe가 가장 느리고 처리량은 shm이 앞선다는 것, 16KB 이하에서 지연으로는 세 IPC가 구분되지 않는다는 것은 두 측정이 같다.
   - 클라이언트 1 지연: 7개 크기 모두 같다.
   - 클라이언트 1 처리량: 1위는 7개 크기 모두 같다. 아래 순위가 2곳에서 바뀌었다. 64B `mq > pipe ≈ shm` → `mq > shm > pipe`, 16KB `shm > mq > pipe` → `shm > pipe ≈ mq`.
