@@ -36,11 +36,23 @@
 
 IPC는 한 사람이 하나씩 맡고, 공통 코드는 셋으로 나눴다. 측정 분석과 결론은 셋이 함께 했다.
 
-| <a href="https://github.com/pinoba"><img src="https://avatars.githubusercontent.com/u/261892491?v=4&s=240" alt="pinoba 프로필 사진" width="120"></a> | <a href="https://github.com/hyungunoh321"><img src="https://avatars.githubusercontent.com/u/219138241?v=4&s=240" alt="hyungunoh321 프로필 사진" width="120"></a> | <a href="https://github.com/Movinggun-bit"><img src="https://avatars.githubusercontent.com/u/242567724?v=4&s=240" alt="Movinggun-bit 프로필 사진" width="120"></a> |
-| :---: | :---: | :---: |
-| [**@pinoba**](https://github.com/pinoba) | [**@hyungunoh321**](https://github.com/hyungunoh321) | [**@Movinggun-bit**](https://github.com/Movinggun-bit) |
-| **pipe** | **message queue** | **shared memory** |
-| FIFO 전송 계층<br>캔버스와 타일 락<br>멀티스레드 서버<br>실행 검사 | 메시지 큐 전송 계층 (분할·재조립)<br>워크로드 명세와 성능 예측<br>측정 클라이언트, 요청 생성기<br>검증기 | 공유 메모리 전송 계층 (링 버퍼, 세마포어)<br>1단계 벤치마크와 측정 도구<br>설계 개선 실험<br>그리기 클라이언트 |
+<table>
+  <tr>
+    <td align="center" width="250"><a href="https://github.com/pinoba"><img src="https://avatars.githubusercontent.com/u/261892491?v=4&s=240" alt="pinoba 프로필 사진" width="100"></a><br><a href="https://github.com/pinoba"><b>@pinoba</b></a></td>
+    <td align="center" width="250"><a href="https://github.com/hyungunoh321"><img src="https://avatars.githubusercontent.com/u/219138241?v=4&s=240" alt="hyungunoh321 프로필 사진" width="100"></a><br><a href="https://github.com/hyungunoh321"><b>@hyungunoh321</b></a></td>
+    <td align="center" width="250"><a href="https://github.com/Movinggun-bit"><img src="https://avatars.githubusercontent.com/u/242567724?v=4&s=240" alt="Movinggun-bit 프로필 사진" width="100"></a><br><a href="https://github.com/Movinggun-bit"><b>@Movinggun-bit</b></a></td>
+  </tr>
+  <tr>
+    <td align="center"><b>pipe</b></td>
+    <td align="center"><b>message queue</b></td>
+    <td align="center"><b>shared memory</b></td>
+  </tr>
+  <tr>
+    <td align="center" nowrap>FIFO 전송 계층<br>캔버스와 타일 락<br>멀티스레드 서버<br>실행 검사</td>
+    <td align="center">메시지 큐 전송 계층 (분할·재조립)<br>워크로드 명세와 성능 예측<br>측정 클라이언트, 요청 생성기<br>검증기</td>
+    <td align="center">링 버퍼·세마포어 전송 계층<br>1단계 벤치마크와 측정 도구<br>설계 개선 실험<br>그리기 클라이언트</td>
+  </tr>
+</table>
 
 <details>
 <summary>보고서·발표까지 포함한 세부 분담표</summary>
