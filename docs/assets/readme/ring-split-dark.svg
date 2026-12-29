@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 400" width="840" height="400" role="img" aria-label="shm 요청 링을 클라이언트마다 나누면 클라이언트 2개 이상에서 처리량이 가장 높다" font-family="-apple-system,'Segoe UI','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif">
+<title>shm 요청 링을 클라이언트마다 나누면 클라이언트 2개 이상에서 처리량이 가장 높다</title>
+<rect width="840" height="400" rx="8" fill="#0d1117"/>
+<text x="20.0" y="30.0" font-size="13" fill="#9198a1" text-anchor="start" font-weight="400">처리량 (요청/s)</text>
+<path d="M64,352.0H600" stroke="#3d444d" stroke-width="1"/>
+<text x="54.0" y="356.0" font-size="12" fill="#9198a1" text-anchor="end" font-weight="400">0</text>
+<path d="M64,309.7H600" stroke="#3d444d" stroke-width="1"/>
+<text x="54.0" y="313.7" font-size="12" fill="#9198a1" text-anchor="end" font-weight="400">50K</text>
+<path d="M64,267.4H600" stroke="#3d444d" stroke-width="1"/>
+<text x="54.0" y="271.4" font-size="12" fill="#9198a1" text-anchor="end" font-weight="400">100K</text>
+<path d="M64,225.1H600" stroke="#3d444d" stroke-width="1"/>
+<text x="54.0" y="229.1" font-size="12" fill="#9198a1" text-anchor="end" font-weight="400">150K</text>
+<path d="M64,182.9H600" stroke="#3d444d" stroke-width="1"/>
+<text x="54.0" y="186.9" font-size="12" fill="#9198a1" text-anchor="end" font-weight="400">200K</text>
+<path d="M64,140.6H600" stroke="#3d444d" stroke-width="1"/>
+<text x="54.0" y="144.6" font-size="12" fill="#9198a1" text-anchor="end" font-weight="400">250K</text>
+<path d="M64,98.3H600" stroke="#3d444d" stroke-width="1"/>
+<text x="54.0" y="102.3" font-size="12" fill="#9198a1" text-anchor="end" font-weight="400">300K</text>
+<path d="M64,56.0H600" stroke="#3d444d" stroke-width="1"/>
+<text x="54.0" y="60.0" font-size="12" fill="#9198a1" text-anchor="end" font-weight="400">350K</text>
+<text x="92.0" y="374.0" font-size="13" fill="#9198a1" text-anchor="middle" font-weight="400">1</text>
+<text x="252.0" y="374.0" font-size="13" fill="#9198a1" text-anchor="middle" font-weight="400">2</text>
+<text x="412.0" y="374.0" font-size="13" fill="#9198a1" text-anchor="middle" font-weight="400">4</text>
+<text x="572.0" y="374.0" font-size="13" fill="#9198a1" text-anchor="middle" font-weight="400">8</text>
+<text x="332.0" y="394.0" font-size="13" fill="#9198a1" text-anchor="middle" font-weight="400">동시 클라이언트 수</text>
+<path d="M92.0,138.2L252.0,120.1L412.0,122.1L572.0,128.1" fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="92.0" cy="138.2" r="5" fill="#2a78d6" stroke="#0d1117" stroke-width="2"/>
+<circle cx="252.0" cy="120.1" r="5" fill="#2a78d6" stroke="#0d1117" stroke-width="2"/>
+<circle cx="412.0" cy="122.1" r="5" fill="#2a78d6" stroke="#0d1117" stroke-width="2"/>
+<circle cx="572.0" cy="128.1" r="5" fill="#2a78d6" stroke="#0d1117" stroke-width="2"/>
+<path d="M582.0,128.1H616" stroke="#2a78d6" stroke-width="2"/>
+<text x="624.0" y="133.1" font-size="14" fill="#f0f6fc" text-anchor="start" font-weight="400">pipe  264,794</text>
+<path d="M92.0,114.7L252.0,124.4L412.0,137.1L572.0,152.9" fill="none" stroke="#eb6834" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="92.0" cy="114.7" r="5" fill="#eb6834" stroke="#0d1117" stroke-width="2"/>
+<circle cx="252.0" cy="124.4" r="5" fill="#eb6834" stroke="#0d1117" stroke-width="2"/>
+<circle cx="412.0" cy="137.1" r="5" fill="#eb6834" stroke="#0d1117" stroke-width="2"/>
+<circle cx="572.0" cy="152.9" r="5" fill="#eb6834" stroke="#0d1117" stroke-width="2"/>
+<path d="M582.0,152.9H616" stroke="#eb6834" stroke-width="2"/>
+<text x="624.0" y="157.9" font-size="14" fill="#f0f6fc" text-anchor="start" font-weight="400">mq  235,390</text>
+<path d="M92.0,146.2L252.0,116.4L412.0,199.1L572.0,211.3" fill="none" stroke="#1baf7a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="92.0" cy="146.2" r="4" fill="#0d1117" stroke="#1baf7a" stroke-width="2"/>
+<circle cx="252.0" cy="116.4" r="4" fill="#0d1117" stroke="#1baf7a" stroke-width="2"/>
+<circle cx="412.0" cy="199.1" r="4" fill="#0d1117" stroke="#1baf7a" stroke-width="2"/>
+<circle cx="572.0" cy="211.3" r="4" fill="#0d1117" stroke="#1baf7a" stroke-width="2"/>
+<path d="M582.0,211.3H616" stroke="#1baf7a" stroke-width="2"/>
+<text x="624.0" y="216.3" font-size="14" fill="#f0f6fc" text-anchor="start" font-weight="400">shm · 공유 링  166,340</text>
+<path d="M92.0,144.6L252.0,94.5L412.0,82.4L572.0,97.5" fill="none" stroke="#1baf7a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="92.0" cy="144.6" r="5" fill="#1baf7a" stroke="#0d1117" stroke-width="2"/>
+<circle cx="252.0" cy="94.5" r="5" fill="#1baf7a" stroke="#0d1117" stroke-width="2"/>
+<circle cx="412.0" cy="82.4" r="5" fill="#1baf7a" stroke="#0d1117" stroke-width="2"/>
+<circle cx="572.0" cy="97.5" r="5" fill="#1baf7a" stroke="#0d1117" stroke-width="2"/>
+<path d="M582.0,97.5H616" stroke="#1baf7a" stroke-width="2"/>
+<text x="624.0" y="102.5" font-size="14" fill="#f0f6fc" text-anchor="start" font-weight="600">shm · 클라이언트별 링  300,909</text>
+</svg>
